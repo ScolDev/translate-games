@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
@@ -43,7 +46,7 @@ import com.ozkan.altyazi.R
 import com.ozkan.altyazi.data.FrameSource
 import com.ozkan.altyazi.ui.theme.AppColors
 
-/** First screen on every launch: read the subtitles with a camera or straight from the PS5. */
+/** First screen on every launch: read the subtitles with a camera, from the PS5 or from OBS. */
 @Composable
 fun SourcePicker(onSelect: (FrameSource) -> Unit) {
     Box(
@@ -57,7 +60,8 @@ fun SourcePicker(onSelect: (FrameSource) -> Unit) {
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.widthIn(max = 980.dp).padding(32.dp),
+            // Scrolls so that all three cards stay reachable on small landscape screens.
+            modifier = Modifier.widthIn(max = 1200.dp).verticalScroll(rememberScrollState()).padding(24.dp),
         ) {
             AppLogo(Modifier.size(72.dp))
             Spacer(Modifier.height(20.dp))
@@ -75,7 +79,7 @@ fun SourcePicker(onSelect: (FrameSource) -> Unit) {
             )
             Spacer(Modifier.height(36.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
             ) {
                 SourceCard(
@@ -96,6 +100,16 @@ fun SourcePicker(onSelect: (FrameSource) -> Unit) {
                     badge = null,
                     accent = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF14B8A6))),
                     onClick = { onSelect(FrameSource.CAMERA) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                SourceCard(
+                    icon = Icons.Rounded.DesktopWindows,
+                    title = stringResource(R.string.source_obs),
+                    body = stringResource(R.string.source_obs_desc),
+                    perks = listOf(stringResource(R.string.source_obs_perk1), stringResource(R.string.source_obs_perk2)),
+                    badge = null,
+                    accent = Brush.linearGradient(listOf(Color(0xFFF97316), Color(0xFFDB2777))),
+                    onClick = { onSelect(FrameSource.OBS) },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
@@ -121,7 +135,7 @@ private fun SourceCard(
         border = BorderStroke(1.dp, AppColors.Outline),
         modifier = modifier,
     ) {
-        Column(Modifier.padding(28.dp)) {
+        Column(Modifier.padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(accent),

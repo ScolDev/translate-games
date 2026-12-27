@@ -111,15 +111,20 @@ fun TopBar(
     }
 }
 
-/** Connected PS5 shown in the top bar while streaming, with a disconnect action. */
+/** Connected PS5 or OBS shown in the top bar while streaming, with a disconnect action. */
 @Composable
-fun RemoteSourceChip(name: String, onDisconnect: () -> Unit) {
+fun RemoteSourceChip(
+    name: String,
+    onDisconnect: () -> Unit,
+    icon: ImageVector = Icons.Rounded.SportsEsports,
+    label: String = stringResource(R.string.remote_streaming_from),
+) {
     Surface(shape = RoundedCornerShape(14.dp), color = AppColors.SurfaceHigh) {
         Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.SportsEsports, null, tint = AppColors.Primary, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = AppColors.Primary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Column {
-                Text(stringResource(R.string.remote_streaming_from), style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+                Text(label, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
                 Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
             Spacer(Modifier.width(8.dp))
