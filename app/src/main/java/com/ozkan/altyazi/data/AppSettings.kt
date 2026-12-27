@@ -107,11 +107,17 @@ data class Roi(val left: Float, val top: Float, val right: Float, val bottom: Fl
         /** Where games put subtitles in the console's own picture: the lower fifth, full width. */
         val STREAM_DEFAULT = Roi(0.05f, 0.74f, 0.95f, 0.97f)
         const val MIN_SIZE = 0.06f
+
+        /** The region a source starts with and is reset to; OBS delivers a 16:9 picture like the PS5. */
+        fun defaultFor(source: FrameSource?): Roi = when (source) {
+            FrameSource.REMOTE_PLAY, FrameSource.OBS -> STREAM_DEFAULT
+            FrameSource.CAMERA, null -> DEFAULT
+        }
     }
 }
 
 /** Where the subtitles are read from; asked on every launch. */
-enum class FrameSource { CAMERA, REMOTE_PLAY }
+enum class FrameSource { CAMERA, REMOTE_PLAY, OBS }
 
 data class AppSettings(
     val textSizeSp: Float = 40f,
@@ -147,6 +153,8 @@ data class AppSettings(
     val roi: Roi = Roi.DEFAULT,
     /** Subtitle region in the PS5 Remote Play picture (kept apart from the camera's). */
     val streamRoi: Roi = Roi.STREAM_DEFAULT,
+    /** Subtitle region in the OBS picture (kept apart from the other two). */
+    val obsRoi: Roi = Roi.STREAM_DEFAULT,
     val cameraId: String? = null,
 ) {
     val onlineKey: String? get() = apiKeys[onlineEngine.key]?.takeIf { it.isNotBlank() }
@@ -169,10 +177,21 @@ data class AppSettings(
     override fun toString(): String = "AppSettings(engine=${onlineEngine.key}, packs=$packsEnabled, ai=$aiTranslation, " +
         "${sourceLanguage.key}->${targetLanguage.key})" // never print API keys
 
-    fun roiFor(source: FrameSource?): Roi = if (source == FrameSource.REMOTE_PLAY) streamRoi else roi
+    fun roiFor(source: FrameSource?): Roi = when (source) {
+        FrameSource.REMOTE_PLAY -> streamRoi
+        FrameSource.OBS -> obsRoi
+        FrameSource.CAMERA, null -> roi
+    }
 
-    fun withRoi(source: FrameSource?, value: Roi): AppSettings =
-        if (source == FrameSource.REMOTE_PLAY) copy(streamRoi = value) else copy(roi = value)
+    fun withRoi(source: FrameSource?, value: Roi): AppSettings = when (source) {
+        FrameSource.REMOTE_PLAY -> copy(streamRoi = value)
+        FrameSource.OBS -> copy(obsRoi = value)
+        FrameSource.CAMERA, null -> copy(roi = value)
+    }
+
+    /** Frames that must agree before a line is shown; OBS delivers few per second, so it is capped. */
+    fun requiredReadsFor(source: FrameSource?): Int =
+        if (source == FrameSource.OBS) minOf(quality.requiredReads, OBS_MAX_REQUIRED_READS) else quality.requiredReads
 
     /** Picks a new source; if it collides with the target, the two are swapped. */
     fun withSource(language: Language): AppSettings =
@@ -190,6 +209,8 @@ data class AppSettings(
         if (targetLanguage.ocrSupported) copy(sourceLanguage = targetLanguage, targetLanguage = sourceLanguage) else this
 
     companion object {
+        private const val OBS_MAX_REQUIRED_READS = 2
+
         const val MIN_TEXT_SP = 20f
         const val MAX_TEXT_SP = 80f
 

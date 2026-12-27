@@ -52,6 +52,19 @@ object FrameCropper {
         return crop
     }
 
+    /**
+     * Crops [roi] out of an upright picture that stays in use elsewhere (the OBS preview): the result
+     * is never [frame] itself, so the caller may recycle it.
+     */
+    fun crop(frame: Bitmap, roi: Roi): Bitmap {
+        val (x, y, w, h) = RoiMapping.pixelRect(roi, frame.width, frame.height)
+        val (outWidth, outHeight) = ocrSize(w.toFloat(), h.toFloat())
+        val matrix = Matrix().apply { postScale(outWidth.toFloat() / w, outHeight.toFloat() / h) }
+        val crop = Bitmap.createBitmap(frame, x, y, w, h, matrix, true)
+        // createBitmap may return the source when the region covers all of it at the same size.
+        return if (crop === frame) frame.copy(Bitmap.Config.ARGB_8888, false) else crop
+    }
+
     /** OCR output size for a region of [width]×[height] source pixels (same rules as [crop]). */
     fun ocrSize(width: Float, height: Float): Pair<Int, Int> {
         val upscale = max(1f, MIN_OCR_HEIGHT / height)

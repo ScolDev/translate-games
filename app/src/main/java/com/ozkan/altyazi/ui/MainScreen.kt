@@ -98,6 +98,8 @@ fun MainScreen(viewModel: MainViewModel, crashReport: String? = null) {
                     RemotePlayScreen(remote, remoteActions)
                 }
             }
+            // The OBS screen follows with the OBS UI; nothing can select this source yet.
+            FrameSource.OBS -> BackHandler { viewModel.selectSource(null) }
         }
 
         if (state.showAiDownloadPrompt) {

@@ -56,6 +56,10 @@ class SettingsRepository(context: Context) {
         val streamRoiTop = floatPreferencesKey("stream_roi_top")
         val streamRoiRight = floatPreferencesKey("stream_roi_right")
         val streamRoiBottom = floatPreferencesKey("stream_roi_bottom")
+        val obsRoiLeft = floatPreferencesKey("obs_roi_left")
+        val obsRoiTop = floatPreferencesKey("obs_roi_top")
+        val obsRoiRight = floatPreferencesKey("obs_roi_right")
+        val obsRoiBottom = floatPreferencesKey("obs_roi_bottom")
     }
 
     val settings: Flow<AppSettings> = store.data
@@ -81,6 +85,12 @@ class SettingsRepository(context: Context) {
             this[Keys.streamRoiRight] ?: d.streamRoi.right,
             this[Keys.streamRoiBottom] ?: d.streamRoi.bottom,
         ).takeIf { it.width >= Roi.MIN_SIZE && it.height >= Roi.MIN_SIZE } ?: Roi.STREAM_DEFAULT
+        val obsRoi = Roi(
+            this[Keys.obsRoiLeft] ?: d.obsRoi.left,
+            this[Keys.obsRoiTop] ?: d.obsRoi.top,
+            this[Keys.obsRoiRight] ?: d.obsRoi.right,
+            this[Keys.obsRoiBottom] ?: d.obsRoi.bottom,
+        ).takeIf { it.width >= Roi.MIN_SIZE && it.height >= Roi.MIN_SIZE } ?: d.obsRoi
 
         val source = keyedValueOf(this[Keys.sourceLanguage], d.sourceLanguage)
             .takeIf { it.ocrSupported } ?: d.sourceLanguage
@@ -104,6 +114,7 @@ class SettingsRepository(context: Context) {
             quality = keyedValueOf(this[Keys.quality], d.quality),
             roi = roi,
             streamRoi = streamRoi,
+            obsRoi = obsRoi,
             cameraId = this[Keys.cameraId],
             packsEnabled = this[Keys.packsEnabled] ?: d.packsEnabled,
             tvOutput = this[Keys.tvOutput] ?: d.tvOutput,
@@ -139,6 +150,10 @@ class SettingsRepository(context: Context) {
         this[Keys.streamRoiTop] = s.streamRoi.top
         this[Keys.streamRoiRight] = s.streamRoi.right
         this[Keys.streamRoiBottom] = s.streamRoi.bottom
+        this[Keys.obsRoiLeft] = s.obsRoi.left
+        this[Keys.obsRoiTop] = s.obsRoi.top
+        this[Keys.obsRoiRight] = s.obsRoi.right
+        this[Keys.obsRoiBottom] = s.obsRoi.bottom
         if (s.cameraId != null) this[Keys.cameraId] = s.cameraId else remove(Keys.cameraId)
         this[Keys.packsEnabled] = s.packsEnabled
         this[Keys.tvOutput] = s.tvOutput
