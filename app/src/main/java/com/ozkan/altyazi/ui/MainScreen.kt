@@ -109,11 +109,12 @@ fun MainScreen(viewModel: MainViewModel, crashReport: String? = null) {
             }
             FrameSource.OBS -> {
                 val connection = obs.connection
-                if (connection is ObsConnection.Streaming) {
+                // A dropped session keeps the translator on screen with a notice instead of leaving it.
+                if (connection is ObsConnection.Streaming || connection is ObsConnection.Reconnecting) {
                     BackHandler { viewModel.obs.disconnect() }
                     TranslatorLayout(
                         state, viewModel, PictureKind.OBS,
-                        streamingFrom = connection.endpoint.toString(),
+                        streamingFrom = connection.endpoint?.toString(),
                         blackFrame = obs.blackFrame,
                     )
                 } else {
@@ -300,14 +301,20 @@ private fun ObsCard(state: UiState, viewModel: MainViewModel, compact: Boolean, 
         preview, state.settings.obsRoi, viewModel::updateRoi, state.paused,
         stringResource(R.string.obs_waiting_picture), compact, modifier,
     ) {
-        if (obs.blackFrame) {
+        val connection = obs.connection
+        val notice = when {
+            connection is ObsConnection.Reconnecting -> stringResource(R.string.obs_reconnecting, connection.endpoint.toString())
+            obs.blackFrame -> stringResource(R.string.obs_black_frame)
+            else -> null
+        }
+        if (notice != null) {
             Surface(
                 color = AppColors.SurfaceHigh,
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.align(Alignment.Center).padding(if (compact) 6.dp else 16.dp),
             ) {
                 Text(
-                    stringResource(R.string.obs_black_frame),
+                    notice,
                     style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

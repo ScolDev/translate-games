@@ -57,7 +57,7 @@ The password is optional. If stored, it MUST be encrypted on the device and MUST
 - THEN the user is prompted for the password
 
 ### Requirement: Connection states and reconnect
-The UI SHALL distinguish searching, connecting, connected, reconnecting and failed states. After an unexpected loss of an established connection, the system SHALL reconnect with increasing, bounded delays until success, user exit, or authentication failure. If OBS ends the session with close code 4011 (SessionInvalidated, the user kicked this client), the system MUST NOT reconnect automatically and SHALL tell the user.
+The UI SHALL distinguish searching, connecting, connected, reconnecting and failed states. After an unexpected loss of an established connection, the system SHALL reconnect with increasing, bounded delays until success, user exit, or authentication failure. While reconnecting, the translator screen and subtitle history SHALL stay visible, with a reconnecting notice over the picture. If OBS ends the session with close code 4011 (SessionInvalidated, the user kicked this client), the system MUST NOT reconnect automatically and SHALL tell the user.
 
 #### Scenario: OBS restarted
 - GIVEN a connected session
