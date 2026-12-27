@@ -62,7 +62,7 @@ class ObsController(context: Context, private val scope: CoroutineScope) {
     private val _preview = MutableStateFlow<PreviewFrame?>(null)
     val preview: StateFlow<PreviewFrame?> = _preview.asStateFlow()
 
-    /** Receives each picture on an IO thread. The bitmap stays in use here and must not be recycled. */
+    /** Receives each picture on a background thread. The bitmap stays in use here and must not be recycled. */
     @Volatile var frameSink: ((Bitmap) -> Unit)? = null
 
     private val polling = MutableStateFlow(false)
@@ -231,14 +231,16 @@ class ObsController(context: Context, private val scope: CoroutineScope) {
 
     /** Decodes one screenshot; anything unusable is dropped. */
     private suspend fun handleFrame(imageData: String?) {
-        val bitmap = withContext(Dispatchers.Default) {
+        val (bitmap, pixels) = withContext(Dispatchers.Default) {
             try {
-                ObsDataUri.decode(imageData)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                ObsDataUri.decode(imageData)
+                    ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    ?.let { it to sample(it) }
             } catch (e: OutOfMemoryError) {
                 null
             }
         } ?: return
-        val black = blackFrames.accept(sample(bitmap))
+        val black = blackFrames.accept(pixels)
         _state.update { it.copy(blackFrame = blackFrames.hint) }
         _preview.value = PreviewFrame(bitmap, previewSeq++)
         if (!black) withContext(Dispatchers.Default) { frameSink?.invoke(bitmap) }

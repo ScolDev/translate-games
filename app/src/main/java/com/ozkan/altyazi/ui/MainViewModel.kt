@@ -363,7 +363,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Called with each OBS picture on an IO thread; [frame] belongs to the controller's preview, so
+     * Called with each OBS picture on a background thread; [frame] belongs to the controller's preview, so
      * only the cropped copy goes to the analysis thread.
      */
     private fun onObsFrame(frame: Bitmap) {
