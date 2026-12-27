@@ -110,4 +110,52 @@ class AppSettingsTest {
         assertEquals(Language.ENGLISH, s.speechLanguage)
         assertFalse(s.translationRequired)
     }
+
+    private val regions = AppSettings(
+        roi = Roi(0.1f, 0.1f, 0.5f, 0.5f),
+        streamRoi = Roi(0.2f, 0.2f, 0.6f, 0.6f),
+        obsRoi = Roi(0.3f, 0.3f, 0.7f, 0.7f),
+    )
+
+    @Test
+    fun `each source has its own region`() {
+        assertEquals(regions.roi, regions.roiFor(FrameSource.CAMERA))
+        assertEquals(regions.roi, regions.roiFor(null))
+        assertEquals(regions.streamRoi, regions.roiFor(FrameSource.REMOTE_PLAY))
+        assertEquals(regions.obsRoi, regions.roiFor(FrameSource.OBS))
+    }
+
+    @Test
+    fun `changing the OBS region leaves the others alone`() {
+        val moved = Roi(0f, 0.8f, 1f, 1f)
+        val changed = regions.withRoi(FrameSource.OBS, moved)
+        assertEquals(regions.copy(obsRoi = moved), changed)
+        assertEquals(regions.copy(roi = moved), regions.withRoi(FrameSource.CAMERA, moved))
+        assertEquals(regions.copy(streamRoi = moved), regions.withRoi(FrameSource.REMOTE_PLAY, moved))
+    }
+
+    @Test
+    fun `default region per source, OBS starting with the 16 by 9 picture default`() {
+        assertEquals(Roi.DEFAULT, Roi.defaultFor(FrameSource.CAMERA))
+        assertEquals(Roi.DEFAULT, Roi.defaultFor(null))
+        assertEquals(Roi.STREAM_DEFAULT, Roi.defaultFor(FrameSource.REMOTE_PLAY))
+        assertEquals(Roi.STREAM_DEFAULT, Roi.defaultFor(FrameSource.OBS))
+        assertEquals(Roi.STREAM_DEFAULT, AppSettings().obsRoi)
+    }
+
+    @Test
+    fun `OBS needs at most two reads and never more than the setting`() {
+        assertEquals(2, AppSettings(quality = Quality.BEST).requiredReadsFor(FrameSource.OBS))
+        assertEquals(2, AppSettings(quality = Quality.MAX).requiredReadsFor(FrameSource.OBS))
+        assertEquals(1, AppSettings(quality = Quality.INSTANT).requiredReadsFor(FrameSource.OBS))
+    }
+
+    @Test
+    fun `other sources keep the quality's reads and the setting is untouched`() {
+        val best = AppSettings(quality = Quality.BEST)
+        best.requiredReadsFor(FrameSource.OBS)
+        assertEquals(4, best.requiredReadsFor(FrameSource.CAMERA))
+        assertEquals(4, best.requiredReadsFor(FrameSource.REMOTE_PLAY))
+        assertEquals(Quality.BEST, best.quality)
+    }
 }

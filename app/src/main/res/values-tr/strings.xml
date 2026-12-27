@@ -302,4 +302,36 @@
     <string name="tv_err_space">TV\'de yeterli boş yer yok. TV\'den bir uygulama silip tekrar deneyin.</string>
     <string name="tv_err_package">TV uygulaması paketi bu sürümde yok.</string>
     <string name="tv_err_other">Kurulum tamamlanamadı.</string>
+
+    <!-- OBS -->
+    <string name="source_obs">OBS (yerel ağ)</string>
+    <string name="source_obs_desc">PC\'nizdeki OBS Studio\'nun etkin sahnesini yerel ağ üzerinden okur.</string>
+    <string name="source_obs_perk1">PC oyunları ve yakalama kartları için</string>
+    <string name="source_obs_perk2">Kamera veya video yayını gerekmez</string>
+    <string name="obs_title">OBS (yerel ağ)</string>
+    <string name="obs_subtitle">OBS\'de Araçlar › WebSocket Sunucu Ayarları › WebSocket sunucusunu etkinleştir seçeneğini açın.</string>
+    <string name="obs_searching">Ağınızda OBS aranıyor…</string>
+    <string name="obs_search_again">Yeniden ara</string>
+    <string name="obs_found_title">Birden fazla OBS bulundu</string>
+    <string name="obs_manual_title">Adresle bağlan</string>
+    <string name="obs_field_host">PC IP adresi</string>
+    <string name="obs_field_port">Bağlantı noktası</string>
+    <string name="obs_connect">Bağlan</string>
+    <string name="obs_invalid_address">Geçerli bir adres ve 1 ile 65535 arasında bir bağlantı noktası girin.</string>
+    <string name="obs_connecting">%1$s adresine bağlanılıyor…</string>
+    <string name="obs_reconnecting">Bağlantı koptu. %1$s adresine yeniden bağlanılıyor…</string>
+    <string name="obs_password_title">OBS parolası</string>
+    <string name="obs_password_body">Bu OBS, WebSocket sunucu parolasını istiyor. Parola bu tablette şifrelenerek saklanır.</string>
+    <string name="obs_password_wrong">Parola yanlış. Tekrar deneyin.</string>
+    <string name="obs_field_password">Parola</string>
+    <string name="obs_not_found">OBS bulunamadı</string>
+    <string name="obs_failed">%1$s adresine bağlanılamadı</string>
+    <string name="obs_error_unreachable">OBS yanıt vermedi.</string>
+    <string name="obs_error_unsupported_version">Bu OBS sürümü desteklenmiyor. OBS 28 veya daha yenisini kullanın.</string>
+    <string name="obs_error_kicked">OBS bu tabletin bağlantısını kesti. Devam etmek istediğinizde yeniden bağlanın.</string>
+    <string name="obs_firewall_hint">Tablet ile PC\'nin aynı ağda olduğunu, WebSocket sunucusunun açık olduğunu ve PC güvenlik duvarının bağlantı noktasına (varsayılan 4455) izin verdiğini kontrol edin.</string>
+    <string name="obs_streaming_from">OBS</string>
+    <string name="obs_waiting_picture">OBS görüntüsü bekleniyor…</string>
+    <string name="obs_black_frame">OBS siyah görüntü gönderiyor. Etkin sahnedeki oyun yakalamanın göründüğünü kontrol edin.</string>
+    <string name="hint_roi_obs">Çerçeveyi OBS görüntüsündeki altyazıların üzerine sürükleyin</string>
 </resources>

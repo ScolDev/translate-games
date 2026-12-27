@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Pause
@@ -66,10 +67,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ozkan.altyazi.R
 import com.ozkan.altyazi.ai.AiTranslator
 import com.ozkan.altyazi.data.FrameSource
+import com.ozkan.altyazi.data.Roi
+import com.ozkan.altyazi.obs.ObsConnection
+import com.ozkan.altyazi.obs.ObsEndpoint
 import com.ozkan.altyazi.remote.Connection
+import com.ozkan.altyazi.remote.PreviewFrame
 import com.ozkan.altyazi.remote.SavedConsole
 import com.ozkan.altyazi.translate.ModelState
 import com.ozkan.altyazi.translate.OfflineTranslator
+import com.ozkan.altyazi.ui.obs.ObsActions
+import com.ozkan.altyazi.ui.obs.ObsScreen
 import com.ozkan.altyazi.ui.remote.RemotePlayActions
 import com.ozkan.altyazi.ui.remote.RemotePlayScreen
 import com.ozkan.altyazi.ui.theme.AppColors
@@ -79,6 +86,8 @@ fun MainScreen(viewModel: MainViewModel, crashReport: String? = null) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
     val remote by viewModel.remote.state.collectAsStateWithLifecycle()
     val remoteActions = remember(viewModel) { remoteActionsFor(viewModel) }
+    val obs by viewModel.obs.state.collectAsStateWithLifecycle()
+    val obsActions = remember(viewModel) { obsActionsFor(viewModel) }
 
     Box(Modifier.fillMaxSize().background(AppColors.Background)) {
         when (state.source) {
@@ -86,16 +95,30 @@ fun MainScreen(viewModel: MainViewModel, crashReport: String? = null) {
             FrameSource.CAMERA -> {
                 BackHandler { viewModel.selectSource(null) }
                 CameraPermissionGate(onBack = { viewModel.selectSource(null) }) {
-                    TranslatorLayout(state, viewModel, streamingFrom = null)
+                    TranslatorLayout(state, viewModel, PictureKind.CAMERA)
                 }
             }
             FrameSource.REMOTE_PLAY -> {
                 val connection = remote.connection
                 if (connection is Connection.Streaming) {
                     BackHandler { viewModel.remote.disconnect() }
-                    TranslatorLayout(state, viewModel, streamingFrom = connection.console.name)
+                    TranslatorLayout(state, viewModel, PictureKind.REMOTE_PLAY, streamingFrom = connection.console.name)
                 } else {
                     RemotePlayScreen(remote, remoteActions)
+                }
+            }
+            FrameSource.OBS -> {
+                val connection = obs.connection
+                // A dropped session keeps the translator on screen with a notice instead of leaving it.
+                if (connection is ObsConnection.Streaming || connection is ObsConnection.Reconnecting) {
+                    BackHandler { viewModel.obs.disconnect() }
+                    TranslatorLayout(
+                        state, viewModel, PictureKind.OBS,
+                        streamingFrom = connection.endpoint?.toString(),
+                        blackFrame = obs.blackFrame,
+                    )
+                } else {
+                    ObsScreen(obs, obsActions)
                 }
             }
         }
@@ -142,21 +165,42 @@ private fun remoteActionsFor(viewModel: MainViewModel) = object : RemotePlayActi
     override fun forget(id: String) = remote.forget(id)
 }
 
+private fun obsActionsFor(viewModel: MainViewModel) = object : ObsActions {
+    private val obs = viewModel.obs
+    override fun back() = viewModel.selectSource(null)
+    override fun search() = obs.search()
+    override fun connect(endpoint: ObsEndpoint) = obs.connect(endpoint)
+    override fun cancel() = obs.disconnect()
+    override fun submitPassword(password: String) = obs.submitPassword(password)
+}
+
+/** Which picture the translator layout shows. */
+private enum class PictureKind { CAMERA, REMOTE_PLAY, OBS }
+
 /**
  * Picture on the left, translated subtitles on the right (or fullscreen subtitles with a small
- * picture in the corner). [streamingFrom] is the PS5's name in Remote Play mode, null for a camera.
+ * picture in the corner). [streamingFrom] is the PS5's name or the OBS address, null for a camera.
  */
 @Composable
-private fun TranslatorLayout(state: UiState, viewModel: MainViewModel, streamingFrom: String?) {
+private fun TranslatorLayout(
+    state: UiState,
+    viewModel: MainViewModel,
+    kind: PictureKind,
+    streamingFrom: String? = null,
+    blackFrame: Boolean = false,
+) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var tvInstallOpen by rememberSaveable { mutableStateOf(false) }
-    val remoteMode = streamingFrom != null
 
     // The picture card is movable content: switching between the split and fullscreen layouts moves
     // the live preview instead of tearing it down, so recognition never stops.
-    val pictureCard = remember(viewModel, remoteMode) {
+    val pictureCard = remember(viewModel, kind) {
         movableContentOf { s: UiState, compact: Boolean, modifier: Modifier ->
-            if (remoteMode) StreamCard(s, viewModel, compact, modifier) else CameraCard(s, viewModel, compact, modifier)
+            when (kind) {
+                PictureKind.CAMERA -> CameraCard(s, viewModel, compact, modifier)
+                PictureKind.REMOTE_PLAY -> RemoteCard(s, viewModel, compact, modifier)
+                PictureKind.OBS -> ObsCard(s, viewModel, compact, modifier)
+            }
         }
     }
 
@@ -171,8 +215,16 @@ private fun TranslatorLayout(state: UiState, viewModel: MainViewModel, streaming
         Column(Modifier.fillMaxSize()) {
             TopBar(
                 sourceControl = {
-                    if (streamingFrom != null) RemoteSourceChip(streamingFrom, onDisconnect = viewModel.remote::disconnect)
-                    else CameraPicker(state.cameras, state.activeCameraId, viewModel::selectCamera)
+                    when (kind) {
+                        PictureKind.CAMERA -> CameraPicker(state.cameras, state.activeCameraId, viewModel::selectCamera)
+                        PictureKind.REMOTE_PLAY -> RemoteSourceChip(streamingFrom.orEmpty(), onDisconnect = viewModel.remote::disconnect)
+                        PictureKind.OBS -> RemoteSourceChip(
+                            streamingFrom.orEmpty(),
+                            onDisconnect = viewModel.obs::disconnect,
+                            icon = Icons.Rounded.DesktopWindows,
+                            label = stringResource(R.string.obs_streaming_from),
+                        )
+                    }
                 },
                 modelState = state.modelState,
                 paused = state.paused,
@@ -189,7 +241,7 @@ private fun TranslatorLayout(state: UiState, viewModel: MainViewModel, streaming
             ) {
                 Column(Modifier.weight(0.46f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     pictureCard(state, false, Modifier.fillMaxWidth())
-                    CameraFooter(state, remoteMode)
+                    CameraFooter(state, kind, blackFrame)
                 }
                 SubtitlePanel(
                     lines = state.lines,
@@ -230,10 +282,60 @@ private fun TranslatorLayout(state: UiState, viewModel: MainViewModel, streaming
     }
 }
 
-/** The PS5's own picture (Remote Play) with the subtitle-region selector on top. */
+/** The PS5's own picture (Remote Play). */
 @Composable
-private fun StreamCard(state: UiState, viewModel: MainViewModel, compact: Boolean, modifier: Modifier) {
+private fun RemoteCard(state: UiState, viewModel: MainViewModel, compact: Boolean, modifier: Modifier) {
     val preview by viewModel.remote.preview.collectAsStateWithLifecycle()
+    StreamCard(
+        preview, state.settings.streamRoi, viewModel::updateRoi, state.paused,
+        stringResource(R.string.remote_waiting_picture), compact, modifier,
+    )
+}
+
+/** The active OBS scene, with a warning while it is all black. */
+@Composable
+private fun ObsCard(state: UiState, viewModel: MainViewModel, compact: Boolean, modifier: Modifier) {
+    val preview by viewModel.obs.preview.collectAsStateWithLifecycle()
+    val obs by viewModel.obs.state.collectAsStateWithLifecycle()
+    StreamCard(
+        preview, state.settings.obsRoi, viewModel::updateRoi, state.paused,
+        stringResource(R.string.obs_waiting_picture), compact, modifier,
+    ) {
+        val connection = obs.connection
+        val notice = when {
+            connection is ObsConnection.Reconnecting -> stringResource(R.string.obs_reconnecting, connection.endpoint.toString())
+            obs.blackFrame -> stringResource(R.string.obs_black_frame)
+            else -> null
+        }
+        if (notice != null) {
+            Surface(
+                color = AppColors.SurfaceHigh,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.align(Alignment.Center).padding(if (compact) 6.dp else 16.dp),
+            ) {
+                Text(
+                    notice,
+                    style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+/** A picture received over the network with the subtitle-region selector on top. */
+@Composable
+private fun StreamCard(
+    preview: PreviewFrame?,
+    roi: Roi,
+    onRoiChanged: (Roi) -> Unit,
+    paused: Boolean,
+    waitingText: String,
+    compact: Boolean,
+    modifier: Modifier,
+    overlay: @Composable BoxScope.() -> Unit = {},
+) {
     val shape = RoundedCornerShape(if (compact) 16.dp else 24.dp)
     Box(
         modifier
@@ -242,26 +344,22 @@ private fun StreamCard(state: UiState, viewModel: MainViewModel, compact: Boolea
             .background(Color.Black)
             .border(1.dp, AppColors.Outline, shape)
     ) {
-        val frame = preview
-        if (frame != null) {
-            // seq changes with every frame; the bitmaps themselves are reused.
-            val image = remember(frame.seq) { frame.bitmap.asImageBitmap() }
+        if (preview != null) {
+            // seq changes with every frame, even when a bitmap is reused.
+            val image = remember(preview.seq) { preview.bitmap.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp, color = AppColors.Primary)
                 if (!compact) {
                     Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.remote_waiting_picture), color = AppColors.TextSecondary)
+                    Text(waitingText, color = AppColors.TextSecondary)
                 }
             }
         }
-        RoiSelector(
-            roi = state.settings.streamRoi,
-            onRoiChanged = viewModel::updateRoi,
-            modifier = Modifier.fillMaxSize(),
-        )
-        PausedBadge(state.paused, compact)
+        RoiSelector(roi = roi, onRoiChanged = onRoiChanged, modifier = Modifier.fillMaxSize())
+        overlay()
+        PausedBadge(paused, compact)
     }
 }
 
@@ -319,18 +417,27 @@ private fun BoxScope.PausedBadge(paused: Boolean, compact: Boolean) {
 }
 
 @Composable
-private fun CameraFooter(state: UiState, remoteMode: Boolean) {
+private fun CameraFooter(state: UiState, kind: PictureKind, blackFrame: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxHeight()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.TouchApp, null, tint = AppColors.Accent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                stringResource(if (remoteMode) R.string.hint_roi_stream else R.string.hint_roi),
+                stringResource(
+                    when (kind) {
+                        PictureKind.CAMERA -> R.string.hint_roi
+                        PictureKind.REMOTE_PLAY -> R.string.hint_roi_stream
+                        PictureKind.OBS -> R.string.hint_roi_obs
+                    }
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = AppColors.TextSecondary,
             )
         }
-        if (!remoteMode) state.cameraError?.let {
+        if (blackFrame) {
+            Text(stringResource(R.string.obs_black_frame), style = MaterialTheme.typography.bodySmall, color = AppColors.Danger)
+        }
+        if (kind == PictureKind.CAMERA) state.cameraError?.let {
             Text(stringResource(R.string.camera_error, it), style = MaterialTheme.typography.bodySmall, color = AppColors.Danger)
             Text(stringResource(R.string.camera_hint_external), style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         }

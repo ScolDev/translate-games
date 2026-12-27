@@ -30,6 +30,8 @@ import com.ozkan.altyazi.data.FrameSource
 import com.ozkan.altyazi.data.Language
 import com.ozkan.altyazi.data.Roi
 import com.ozkan.altyazi.data.SettingsRepository
+import com.ozkan.altyazi.obs.ObsController
+import com.ozkan.altyazi.obs.PollGate
 import com.ozkan.altyazi.ocr.SubtitleEnhancer
 import com.ozkan.altyazi.ocr.SubtitleOcr
 import com.ozkan.altyazi.remote.RemotePlayController
@@ -91,11 +93,11 @@ data class UiState(
 )
 
 /**
- * Pipeline: frame (camera or PS5 Remote Play) → subtitle crop → OCR → stabilizer → translation →
+ * Pipeline: frame (camera, PS5 Remote Play or OBS) → subtitle crop → OCR → stabilizer → translation →
  * screen (+ voice).
  *
  * OCR runs on the analysis thread one frame at a time (CameraX keeps only the latest frame; stream
- * frames are skipped while a frame is being read), which gives natural back-pressure. Translation
+ * and OBS frames are skipped while a frame is being read), which gives natural back-pressure. Translation
  * runs on the main scope and the newest subtitle always wins.
  */
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -107,13 +109,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val stabilizer = SubtitleStabilizer()
     private val ai = AiTranslator(app, viewModelScope)
     val remote = RemotePlayController(app, viewModelScope)
+    val obs = ObsController(app, viewModelScope)
     /** Game packs, online engines and the improved ML Kit layer (from CouchSubs). */
     val game = GameTranslation(app, viewModelScope)
     /** Translations on the TV, over the game (CouchSubs webOS app). */
     val tv = TvLink(app, viewModelScope)
-    /** True while a stream frame is being read; newer frames are dropped meanwhile. */
+    /** True while a stream or OBS frame is being read; newer frames are dropped meanwhile. */
     private val streamBusy = AtomicBoolean(false)
     @Volatile private var source: FrameSource? = null
+    private var foreground = true
 
     /** Recent AI translations given to the model as context (names, tone, forms of address). */
     private val aiContext = ArrayDeque<AiPrompt.ContextLine>()
@@ -177,7 +181,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (aiWanted) ai.enable() else ai.disable()
                 }
                 if (pairChanged) aiContext.clear()
-                if (previous.roi != s.roi || previous.streamRoi != s.streamRoi) stabilizer.reset()
+                if (previous.roi != s.roi || previous.streamRoi != s.streamRoi || previous.obsRoi != s.obsRoi) stabilizer.reset()
                 _ui.update { it.copy(settings = s, settingsLoaded = true) }
                 if (first || translationChanged) publishModelState()
                 if (first || previous.cameraId != s.cameraId) chooseCamera()
@@ -215,6 +219,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         cameraManager.registerAvailabilityCallback(availabilityCallback, Handler(Looper.getMainLooper()))
         viewModelScope.launch { refreshCameras() }
         remote.frameSink = ::onStreamFrame
+        obs.frameSink = ::onObsFrame
         viewModelScope.launch { game.game.collect { title -> _ui.update { it.copy(packGame = title) } } }
     }
 
@@ -228,15 +233,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Source ----------
 
-    /** Switches between camera and PS5 Remote Play; null returns to the source picker. */
+    /** Switches between camera, PS5 Remote Play and OBS; null returns to the source picker. */
     fun selectSource(value: FrameSource?) {
         if (value == source) return
         source = value
         speaker.stop()
         stabilizer.reset()
         if (value == FrameSource.REMOTE_PLAY) remote.startDiscovery() else remote.close()
+        updatePolling()
+        if (value == FrameSource.OBS) obs.search() else obs.close()
         _ui.update { it.copy(source = value, subtitleOnScreen = false, metrics = null) }
     }
+
+    /** The activity became visible or hidden. */
+    fun setForeground(visible: Boolean) {
+        foreground = visible
+        obs.setForeground(visible)
+        updatePolling()
+    }
+
+    private fun updatePolling() = obs.setPolling(PollGate.isOpen(source == FrameSource.OBS, paused, foreground))
 
     // ---------- Camera ----------
 
@@ -346,6 +362,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Called with each OBS picture on a background thread; [frame] belongs to the controller's preview, so
+     * only the cropped copy goes to the analysis thread.
+     */
+    private fun onObsFrame(frame: Bitmap) {
+        if (source != FrameSource.OBS || paused || !modelReady) return
+        if (!streamBusy.compareAndSet(false, true)) return
+        val s = settings
+        val crop = try {
+            FrameCropper.crop(frame, s.obsRoi)
+        } catch (e: Throwable) {
+            streamBusy.set(false)
+            return
+        }
+        try {
+            analysisExecutor.execute {
+                try {
+                    // The user may have left OBS while this frame was queued.
+                    if (source == FrameSource.OBS) analyzeCrop(crop, s) else crop.recycle()
+                } finally {
+                    streamBusy.set(false)
+                }
+            }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            crop.recycle()
+            streamBusy.set(false)
+        }
+    }
+
     /** OCR + voting on one subtitle crop; runs on the analysis thread and recycles [crop]. */
     private fun analyzeCrop(crop: Bitmap, s: AppSettings) {
         val started = SystemClock.elapsedRealtime()
@@ -360,7 +405,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ocrMs = SystemClock.elapsedRealtime() - started
 
         // The AI fixes leftover OCR mistakes itself, so it can start from an earlier, 2-frame read.
-        stabilizer.requiredHits = if (aiActive()) minOf(s.quality.requiredReads, AI_REQUIRED_READS) else s.quality.requiredReads
+        val reads = s.requiredReadsFor(source)
+        stabilizer.requiredHits = if (aiActive()) minOf(reads, AI_REQUIRED_READS) else reads
         when (val event = stabilizer.accept(if (SubtitleText.isMeaningful(read.text)) read else Read.EMPTY)) {
             is SubtitleStabilizer.Event.Commit -> onCommit(event.text, ocrMs)
             SubtitleStabilizer.Event.Cleared -> {
@@ -548,11 +594,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         updateSettings { it.withRoi(target, roi) }
     }
 
-    fun resetRoi() = updateRoi(if (source == FrameSource.REMOTE_PLAY) Roi.STREAM_DEFAULT else Roi.DEFAULT)
+    fun resetRoi() = updateRoi(Roi.defaultFor(source))
 
     fun togglePause() {
         paused = !paused
         if (paused) speaker.stop() else stabilizer.reset()
+        updatePolling()
         _ui.update { it.copy(paused = paused) }
     }
 
@@ -596,6 +643,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         remote.frameSink = null
         remote.close()
+        obs.frameSink = null
+        obs.close()
         tv.close()
         cameraManager.unregisterAvailabilityCallback(availabilityCallback)
         analysisExecutor.shutdown()

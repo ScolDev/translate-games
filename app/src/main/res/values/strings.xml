@@ -314,4 +314,36 @@
     <string name="tv_err_space">The TV does not have enough free space. Remove an app on the TV and try again.</string>
     <string name="tv_err_package">The TV app package is missing from this build.</string>
     <string name="tv_err_other">The installation did not finish.</string>
+
+    <!-- OBS -->
+    <string name="source_obs">OBS (local network)</string>
+    <string name="source_obs_desc">Reads the active scene from OBS Studio on your PC over the local network.</string>
+    <string name="source_obs_perk1">For PC games and capture cards</string>
+    <string name="source_obs_perk2">No camera or video streaming needed</string>
+    <string name="obs_title">OBS (local network)</string>
+    <string name="obs_subtitle">In OBS, enable Tools › WebSocket Server Settings › Enable WebSocket server.</string>
+    <string name="obs_searching">Looking for OBS on your network…</string>
+    <string name="obs_search_again">Search again</string>
+    <string name="obs_found_title">More than one OBS found</string>
+    <string name="obs_manual_title">Connect by address</string>
+    <string name="obs_field_host">PC IP address</string>
+    <string name="obs_field_port">Port</string>
+    <string name="obs_connect">Connect</string>
+    <string name="obs_invalid_address">Enter a valid address and a port from 1 to 65535.</string>
+    <string name="obs_connecting">Connecting to %1$s…</string>
+    <string name="obs_reconnecting">Connection lost. Reconnecting to %1$s…</string>
+    <string name="obs_password_title">OBS password</string>
+    <string name="obs_password_body">This OBS asks for the WebSocket server password. It is stored encrypted on this tablet.</string>
+    <string name="obs_password_wrong">Wrong password. Try again.</string>
+    <string name="obs_field_password">Password</string>
+    <string name="obs_not_found">OBS not found</string>
+    <string name="obs_failed">Could not connect to %1$s</string>
+    <string name="obs_error_unreachable">OBS did not answer.</string>
+    <string name="obs_error_unsupported_version">This OBS version is not supported. Use OBS 28 or newer.</string>
+    <string name="obs_error_kicked">OBS disconnected this tablet. Connect again when you want to continue.</string>
+    <string name="obs_firewall_hint">Check that the tablet and the PC are on the same network, the WebSocket server is enabled, and the PC firewall allows the port (4455 by default).</string>
+    <string name="obs_streaming_from">OBS</string>
+    <string name="obs_waiting_picture">Waiting for the OBS picture…</string>
+    <string name="obs_black_frame">OBS is sending a black picture. Check that the game capture in the active scene is visible.</string>
+    <string name="hint_roi_obs">Drag the frame over the subtitles in the OBS picture</string>
 </resources>
