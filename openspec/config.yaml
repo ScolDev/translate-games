@@ -1,0 +1,35 @@
+schema: spec-driven
+
+project: translate-games
+
+context: |
+  Tech stack: Android, Kotlin, Jetpack Compose (single module: app/)
+  Architecture: MVVM (ui/MainViewModel), data/ settings (DataStore via SettingsRepository), core/ pure-Kotlin logic, tts/ Speaker, translate/ engines
+  Testing: JUnit4 unit tests in app/src/test/java/com/ozkan/altyazi/
+  CI: .github/workflows/build-apk.yml runs `./gradlew testDebugUnitTest assembleRelease` on PRs, uploads artifact SubtitleTranslator-apk
+  Style: Generated artifacts in English; UI strings in res/values (en) and res/values-tr (tr), both required
+
+strict_tdd: true
+
+rules:
+  proposal:
+    - Include rollback plan for risky changes
+  specs:
+    - Use Given/When/Then for scenarios
+    - Use RFC 2119 keywords (MUST, SHALL, SHOULD, MAY)
+  design:
+    - Document architecture decisions with rationale
+  tasks:
+    - Group by phase, use hierarchical numbering
+    - Keep tasks completable in one session
+  apply:
+    rules:
+      - Follow existing code patterns
+    tdd: true
+    test_command: "./gradlew testDebugUnitTest --no-daemon"
+  verify:
+    test_command: "./gradlew testDebugUnitTest --no-daemon"
+    build_command: "./gradlew assembleRelease --no-daemon"
+    coverage_threshold: 0
+  archive:
+    - Warn before merging destructive deltas
