@@ -240,10 +240,11 @@ class ObsController(context: Context, private val scope: CoroutineScope) {
                 null
             }
         } ?: return
-        val black = blackFrames.accept(pixels)
+        blackFrames.accept(pixels)
         _state.update { it.copy(blackFrame = blackFrames.hint) }
         _preview.value = PreviewFrame(bitmap, previewSeq++)
-        if (!black) withContext(Dispatchers.Default) { frameSink?.invoke(bitmap) }
+        // OCR runs on every frame: white subtitles on a black cutscene look "black" in the sample.
+        withContext(Dispatchers.Default) { frameSink?.invoke(bitmap) }
     }
 
     private fun sample(bitmap: Bitmap): IntArray {

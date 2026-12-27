@@ -60,12 +60,18 @@ In OBS mode, required consecutive reads MUST be at most 2. Lower values MUST be 
 - THEN the previous rule applies
 
 ### Requirement: Black frame
-An all-black frame SHALL trigger a visible message and MUST NOT produce a subtitle. The message SHALL clear when a non-black frame arrives.
+An all-black frame SHALL trigger a visible message. OCR MUST still run on every frame, so text over a black picture (for example a cutscene) is still read. The message SHALL clear when a non-black frame arrives.
 
 #### Scenario: Capture source inactive
 - GIVEN OBS returns an all-black image
 - WHEN it is processed
 - THEN the black-frame message is shown
+
+#### Scenario: Subtitle over a black cutscene
+- GIVEN the frame is almost entirely black
+- AND white text is visible inside the OBS region
+- WHEN it is processed
+- THEN OCR runs on the region and the text is read
 
 #### Scenario: Picture returns
 - GIVEN the black-frame message is shown
