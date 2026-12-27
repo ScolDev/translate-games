@@ -8,6 +8,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ozkan.altyazi.diagnostics.CrashReporter
 import com.ozkan.altyazi.ui.MainScreen
@@ -35,6 +36,17 @@ class MainActivity : AppCompatActivity() {
                 MainScreen(viewModel, crashReport)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The same instance the composition gets from viewModel().
+        ViewModelProvider(this)[MainViewModel::class.java].setForeground(true)
+    }
+
+    override fun onStop() {
+        ViewModelProvider(this)[MainViewModel::class.java].setForeground(false)
+        super.onStop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
