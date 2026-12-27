@@ -60,5 +60,5 @@ Chain strategy: size-exception
 - [x] 6.3 `ui/SourcePicker.kt` third card, no camera permission; `ui/MainScreen.kt`, `ui/TopBar.kt`: routing, `PictureKind`, OBS preview/region/chip/hint, black-frame message (Routing).
 
 ## Phase 7: Verification
-- [ ] 7.1 Full tests pass; both locales have equal OBS keys; CI `testDebugUnitTest assembleRelease` passes (needs a PR or manual dispatch).
-- [ ] 7.2 Manual CI APK: scan, manual, password, scene switch, OBS restart, kick, pause/background, black frame, region persists/reset, small screen, Camera/Remote Play unchanged.
+- [x] 7.1 Full tests pass; both locales have equal OBS keys; CI `testDebugUnitTest assembleRelease` passes (needs a PR or manual dispatch).
+- [x] 7.2 Manual CI APK: scan, manual, password, scene switch, OBS restart, kick, pause/background, black frame, region persists/reset, small screen, Camera/Remote Play unchanged.
