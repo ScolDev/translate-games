@@ -52,9 +52,21 @@ class ResumeGateTest {
     }
 
     @Test
-    fun `stops muting once the screen goes blank`() {
-        resumeOn("Where are you going?", "")
+    fun `stops muting after five blank frames in a row`() {
+        resumeOn("Where are you going?", "", "", "", "", "")
         assertTrue(gate.shouldSpeak("Where are you going?"))
+    }
+
+    @Test
+    fun `stays muted through four blank frames`() {
+        resumeOn("Where are you going?", "", "", "", "")
+        assertFalse(gate.shouldSpeak("Where are you going?"))
+    }
+
+    @Test
+    fun `a frame with text restarts the blank count`() {
+        resumeOn("Where are you going?", "", "", "", "", "Where are you going?", "", "", "", "")
+        assertFalse(gate.shouldSpeak("Where are you going?"))
     }
 
     @Test
@@ -77,9 +89,15 @@ class ResumeGateTest {
     }
 
     @Test
-    fun `a long line below 90 percent similarity is spoken`() {
+    fun `a noisy read of 80 percent similarity stays muted`() {
         resumeOn("Where are you going?")
-        assertTrue(gate.shouldSpeak("Where are you gxxxx?"))
+        assertFalse(gate.shouldSpeak("Where are you gxxxx?"))
+    }
+
+    @Test
+    fun `a long line below 80 percent similarity is spoken`() {
+        resumeOn("Where are you going?")
+        assertTrue(gate.shouldSpeak("Where are you xxxxx?"))
     }
 
     @Test

@@ -77,13 +77,13 @@ class SpeechQueuePolicy {
 
         /**
          * Whether [text] is [other] read again: short lines must match exactly, longer ones only have
-         * to be almost the same. A different number always makes a different line.
+         * to reach [similarity]. A different number always makes a different line.
          */
-        internal fun isSameLine(text: String, other: String): Boolean {
+        internal fun isSameLine(text: String, other: String, similarity: Double = SIMILARITY): Boolean {
             val a = normalize(text)
             val b = normalize(other)
             if (a.length < MIN_FUZZY_LENGTH) return a.equals(b, ignoreCase = true)
-            return numbersIn(a) == numbersIn(b) && TextSimilarity.ratio(a, b) >= SIMILARITY
+            return numbersIn(a) == numbersIn(b) && TextSimilarity.ratio(a, b) >= similarity
         }
 
         private fun normalize(text: String) = text.trim().replace(WHITESPACE, " ")

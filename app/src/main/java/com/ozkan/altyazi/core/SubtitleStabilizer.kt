@@ -14,9 +14,9 @@ package com.ozkan.altyazi.core
  */
 class SubtitleStabilizer(
     requiredHits: Int = 2,
-    private val sameThreshold: Double = 0.80,
+    private val sameThreshold: Double = SAME_THRESHOLD,
     private val changeThreshold: Double = 0.80,
-    private val emptyFramesToClear: Int = 5,
+    private val emptyFramesToClear: Int = EMPTY_FRAMES_TO_CLEAR,
 ) {
     sealed interface Event {
         data class Commit(val text: String) : Event
@@ -91,7 +91,13 @@ class SubtitleStabilizer(
         return next.startsWith(prefix, ignoreCase = true)
     }
 
-    private companion object {
-        const val MAX_READS = 8
+    companion object {
+        /** Reads at least this similar belong to the same line. */
+        internal const val SAME_THRESHOLD = 0.80
+
+        /** Consecutive blank frames after which the subtitle is considered gone. */
+        internal const val EMPTY_FRAMES_TO_CLEAR = 5
+
+        private const val MAX_READS = 8
     }
 }

@@ -88,4 +88,6 @@ Commit: `fix(tts): do not re-read on-screen text after resuming`.
 
 Compile check of all `app/src/main` Kotlin: exit 0. The `Speaker` and ViewModel wiring has no test and was not run on a device.
 
-Limits: the baseline is a single OCR read, so a badly misread first frame, or a single missed (blank) frame before the line is committed, lets the on-screen line be spoken unless the dedup window still holds it.
+Review follow-up (commit `fix(tts): match the resume baseline like the stabilizer`): the gate matches at the stabilizer's 0.80 grouping threshold and needs 5 consecutive blank frames to disarm, with both constants shared from `SubtitleStabilizer`. RED: 3 of 194 tests failing; GREEN: 194/194; compile check exit 0.
+
+Limits: a first read less than 80% similar to the committed line still lets it be spoken unless the dedup window holds it. A typewriter line that grows by less than about a quarter after resuming still counts as the baseline and is not spoken.
