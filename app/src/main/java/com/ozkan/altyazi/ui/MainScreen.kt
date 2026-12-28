@@ -310,7 +310,8 @@ private fun TranslatorLayout(
                 Row(panes) {
                     Column(Modifier.weight(0.46f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         pictureCard(state, false, Modifier.fillMaxWidth().onSizeChanged { pictureHeight = it.height })
-                        CameraFooter(state, kind, blackFrame, fill = true)
+                        // The end padding keeps the text clear of the buttons.
+                        CameraFooter(state, kind, blackFrame, fill = true, Modifier.padding(end = SEAM_OVERHANG))
                     }
                     seam(pictureHeight, Modifier.width(SEAM_WIDTH).fillMaxHeight())
                     subtitles(Modifier.weight(0.54f).fillMaxHeight())
@@ -556,9 +557,15 @@ private fun BoxScope.PausedBadge(paused: Boolean, compact: Boolean) {
 }
 
 @Composable
-private fun CameraFooter(state: UiState, kind: PictureKind, blackFrame: Boolean, fill: Boolean) {
+private fun CameraFooter(
+    state: UiState,
+    kind: PictureKind,
+    blackFrame: Boolean,
+    fill: Boolean,
+    modifier: Modifier = Modifier,
+) {
     // With [fill] the timings sit at the bottom of the pane.
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = if (fill) Modifier.fillMaxHeight() else Modifier) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = if (fill) modifier.fillMaxHeight() else modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.TouchApp, null, tint = AppColors.Accent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
