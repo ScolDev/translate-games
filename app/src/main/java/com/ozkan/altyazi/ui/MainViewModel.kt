@@ -19,6 +19,7 @@ import com.ozkan.altyazi.camera.CameraSource
 import com.ozkan.altyazi.camera.CameraSources
 import com.ozkan.altyazi.camera.awaitCameraProvider
 import com.ozkan.altyazi.camera.FrameCropper
+import com.ozkan.altyazi.core.AdaptiveLayout
 import com.ozkan.altyazi.core.AiPrompt
 import com.ozkan.altyazi.core.Read
 import com.ozkan.altyazi.core.SpellingRepair
@@ -77,6 +78,8 @@ data class UiState(
     val camerasLoaded: Boolean = false,
     val activeCameraId: String? = null,
     val cameraError: String? = null,
+    /** Width over height of the upright camera picture; follows the device's orientation. */
+    val cameraAspect: Float = 16f / 9f,
     val modelState: ModelState = ModelState.Checking,
     val showDownloadPrompt: Boolean = false,
     /** Translated subtitles, newest first. */
@@ -136,6 +139,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // Snapshots read by the analysis thread.
     @Volatile private var settings = AppSettings()
     @Volatile private var paused = false
+    /**
+     * Grows on every pause and source switch, so work started before one is recognized as stale even
+     * after resuming.
+     */
+    @Volatile private var generation = 0
     @Volatile private var modelReady = false
     private var lastFrameAt = 0L
 
@@ -236,7 +244,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Switches between camera, PS5 Remote Play and OBS; null returns to the source picker. */
     fun selectSource(value: FrameSource?) {
         if (value == source) return
+        generation++
         source = value
+        translateJob?.cancel()
+        aiJob?.cancel()
         speaker.stop()
         stabilizer.reset()
         if (value == FrameSource.REMOTE_PLAY) remote.startDiscovery() else remote.close()
@@ -312,7 +323,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Analysis pipeline ----------
 
     private fun analyze(image: ImageProxy) {
-        if (source != FrameSource.CAMERA || paused || !modelReady) return
+        val frameGeneration = generation
+        if (source != FrameSource.CAMERA) return
+        // Published even while paused: the preview must keep its shape across rotations.
+        publishCameraAspect(image)
+        if (paused || !modelReady) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastFrameAt < MIN_FRAME_INTERVAL_MS) return
         lastFrameAt = now
@@ -324,7 +339,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: OutOfMemoryError) {
             return
         }
-        analyzeCrop(crop, s)
+        analyzeCrop(crop, s, frameGeneration)
+    }
+
+    private fun publishCameraAspect(image: ImageProxy) {
+        val aspect = AdaptiveLayout.uprightAspect(image.width, image.height, image.imageInfo.rotationDegrees)
+        if (_ui.value.cameraAspect != aspect) _ui.update { it.copy(cameraAspect = aspect) }
     }
 
     /**
@@ -332,6 +352,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * for OCR by the GPU) and recognized on the analysis thread.
      */
     private fun onStreamFrame(frame: StreamFrame) {
+        val frameGeneration = generation
         if (source != FrameSource.REMOTE_PLAY || paused || !modelReady) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastFrameAt < MIN_FRAME_INTERVAL_MS || !streamBusy.compareAndSet(false, true)) return
@@ -351,7 +372,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             analysisExecutor.execute {
                 try {
-                    analyzeCrop(crop, s)
+                    analyzeCrop(crop, s, frameGeneration)
                 } finally {
                     streamBusy.set(false)
                 }
@@ -367,6 +388,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * only the cropped copy goes to the analysis thread.
      */
     private fun onObsFrame(frame: Bitmap) {
+        val frameGeneration = generation
         if (source != FrameSource.OBS || paused || !modelReady) return
         if (!streamBusy.compareAndSet(false, true)) return
         val s = settings
@@ -380,7 +402,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             analysisExecutor.execute {
                 try {
                     // The user may have left OBS while this frame was queued.
-                    if (source == FrameSource.OBS) analyzeCrop(crop, s) else crop.recycle()
+                    if (source == FrameSource.OBS) analyzeCrop(crop, s, frameGeneration) else crop.recycle()
                 } finally {
                     streamBusy.set(false)
                 }
@@ -392,7 +414,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** OCR + voting on one subtitle crop; runs on the analysis thread and recycles [crop]. */
-    private fun analyzeCrop(crop: Bitmap, s: AppSettings) {
+    private fun analyzeCrop(crop: Bitmap, s: AppSettings, frameGeneration: Int) {
         val started = SystemClock.elapsedRealtime()
         val read = try {
             readSubtitle(crop, s)
@@ -403,12 +425,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Read.EMPTY
         }
         val ocrMs = SystemClock.elapsedRealtime() - started
+        // Dropped before the stabilizer, so the same text is detected again after resuming.
+        if (isStale(frameGeneration)) return
 
         // The AI fixes leftover OCR mistakes itself, so it can start from an earlier, 2-frame read.
         val reads = s.requiredReadsFor(source)
         stabilizer.requiredHits = if (aiActive()) minOf(reads, AI_REQUIRED_READS) else reads
         when (val event = stabilizer.accept(if (SubtitleText.isMeaningful(read.text)) read else Read.EMPTY)) {
-            is SubtitleStabilizer.Event.Commit -> onCommit(event.text, ocrMs)
+            is SubtitleStabilizer.Event.Commit -> onCommit(event.text, ocrMs, frameGeneration)
             SubtitleStabilizer.Event.Cleared -> {
                 _ui.update { it.copy(subtitleOnScreen = false) }
                 tv.clear()
@@ -416,6 +440,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             null -> Unit
         }
     }
+
+    private fun isStale(frameGeneration: Int) = paused || generation != frameGeneration
 
     /**
      * OCRs the subtitle crop and, in dual-pass mode, a high-contrast copy that isolates the white
@@ -449,8 +475,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 3. the on-device AI (Gemma), if enabled;
      * 4. ML Kit, through CouchSubs' sentence layer for English → Turkish.
      */
-    private fun onCommit(text: String, ocrMs: Long) {
+    private fun onCommit(text: String, ocrMs: Long, frameGeneration: Int) {
         viewModelScope.launch {
+            // A pause or source switch may have happened since the analysis thread checked.
+            if (isStale(frameGeneration)) return@launch
             translateJob?.cancel() // a newer subtitle makes the pending translation obsolete
             aiJob?.cancel()
             val id = lineIdFor(text)
@@ -491,11 +519,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Shows a finished translation, keeps it as context for the AI and reads it aloud if enabled. */
     private fun present(id: Long, text: String, translated: String, origin: LineOrigin, metrics: Metrics) {
+        if (paused) return
         showLine(SubtitleLine(id, text, translated, origin), metrics)
         tv.subtitle(translated)
         if (origin != LineOrigin.ORIGINAL) aiContext.addLast(AiPrompt.ContextLine(text, translated))
         while (aiContext.size > AI_CONTEXT_LINES) aiContext.removeFirst()
-        if (settings.speak) speaker.speak(translated)
+        if (settings.speak) speaker.speak(translated, key = text)
     }
 
     private fun aiActive() = settings.aiTranslation && settings.translationEnabled && ai.state.value is AiState.Ready
@@ -598,7 +627,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePause() {
         paused = !paused
-        if (paused) speaker.stop() else stabilizer.reset()
+        if (paused) {
+            generation++
+            translateJob?.cancel()
+            aiJob?.cancel()
+            speaker.stop()
+        } else {
+            stabilizer.reset()
+        }
         updatePolling()
         _ui.update { it.copy(paused = paused) }
     }
@@ -623,6 +659,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearHistory() {
+        translateJob?.cancel()
+        aiJob?.cancel()
         speaker.stop()
         _ui.update { it.copy(lines = emptyList(), subtitleOnScreen = false) }
     }

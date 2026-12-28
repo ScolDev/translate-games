@@ -56,6 +56,7 @@ import com.ozkan.altyazi.obs.ObsEndpoint
 import com.ozkan.altyazi.obs.ObsError
 import com.ozkan.altyazi.obs.ObsUiState
 import com.ozkan.altyazi.ui.AppLogo
+import com.ozkan.altyazi.ui.isCompactWidth
 import com.ozkan.altyazi.ui.theme.AppColors
 
 /** Everything the OBS connect screen can ask for. */
@@ -222,7 +223,7 @@ private fun ManualEntry(saved: ObsEndpoint?, onConnect: (ObsEndpoint) -> Unit) {
                 isError = invalid,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { submit() }),
-                modifier = Modifier.width(150.dp),
+                modifier = Modifier.width(if (isCompactWidth()) 110.dp else 150.dp),
             )
         }
         if (invalid) {

@@ -46,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,6 +85,7 @@ import com.ozkan.altyazi.remote.RemoteKeys
 import com.ozkan.altyazi.remote.RemoteUiState
 import com.ozkan.altyazi.remote.SavedConsole
 import com.ozkan.altyazi.ui.AppLogo
+import com.ozkan.altyazi.ui.isCompactWidth
 import com.ozkan.altyazi.ui.theme.AppColors
 
 /** Everything the Remote Play screen can ask for. */
@@ -227,21 +229,26 @@ private fun Header(onBack: () -> Unit, onUseCamera: () -> Unit, onAdd: () -> Uni
         Spacer(Modifier.width(4.dp))
         AppLogo(Modifier.size(40.dp))
         Spacer(Modifier.width(14.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.remote_title), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.remote_subtitle), style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         }
-        Spacer(Modifier.weight(1f))
-        TextButton(onClick = onUseCamera) {
-            Icon(Icons.Rounded.Videocam, null, Modifier.size(18.dp))
+        // Narrow screens only have room for the icons.
+        if (isCompactWidth()) {
+            IconButton(onClick = onUseCamera) { Icon(Icons.Rounded.Videocam, stringResource(R.string.remote_use_camera)) }
+            FilledIconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, stringResource(R.string.remote_add)) }
+        } else {
+            TextButton(onClick = onUseCamera) {
+                Icon(Icons.Rounded.Videocam, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.remote_use_camera))
+            }
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.remote_use_camera))
-        }
-        Spacer(Modifier.width(8.dp))
-        Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
-            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.remote_add))
+            Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.remote_add))
+            }
         }
     }
 }
@@ -393,7 +400,11 @@ private fun ConnectionOverlay(connection: Connection, actions: RemotePlayActions
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)),
             contentAlignment = Alignment.Center,
         ) {
-            Surface(shape = RoundedCornerShape(28.dp), color = AppColors.SurfaceHigh, modifier = Modifier.widthIn(min = 420.dp, max = 520.dp)) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = AppColors.SurfaceHigh,
+                modifier = Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth(),
+            ) {
                 Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     when (connection) {
                         is Connection.Waking -> Progress(

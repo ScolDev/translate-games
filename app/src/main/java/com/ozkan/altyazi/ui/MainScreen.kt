@@ -6,17 +6,22 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -25,6 +30,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DesktopWindows
@@ -32,13 +38,16 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,13 +69,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ozkan.altyazi.R
 import com.ozkan.altyazi.ai.AiTranslator
+import com.ozkan.altyazi.core.AdaptiveLayout
+import com.ozkan.altyazi.core.AdaptiveLayout.Split
 import com.ozkan.altyazi.data.FrameSource
 import com.ozkan.altyazi.data.Roi
 import com.ozkan.altyazi.obs.ObsConnection
@@ -80,6 +97,7 @@ import com.ozkan.altyazi.ui.obs.ObsScreen
 import com.ozkan.altyazi.ui.remote.RemotePlayActions
 import com.ozkan.altyazi.ui.remote.RemotePlayScreen
 import com.ozkan.altyazi.ui.theme.AppColors
+import kotlin.math.roundToInt
 
 @Composable
 fun MainScreen(viewModel: MainViewModel, crashReport: String? = null) {
@@ -89,7 +107,7 @@ fun MainScreen(viewModel: MainViewModel, crashReport: String? = null) {
     val obs by viewModel.obs.state.collectAsStateWithLifecycle()
     val obsActions = remember(viewModel) { obsActionsFor(viewModel) }
 
-    Box(Modifier.fillMaxSize().background(AppColors.Background)) {
+    Box(Modifier.fillMaxSize().background(AppColors.Background).displayCutoutPadding()) {
         when (state.source) {
             null -> SourcePicker(onSelect = viewModel::selectSource)
             FrameSource.CAMERA -> {
@@ -174,12 +192,24 @@ private fun obsActionsFor(viewModel: MainViewModel) = object : ObsActions {
     override fun submitPassword(password: String) = obs.submitPassword(password)
 }
 
+private val SEAM_WIDTH = 20.dp
+private val SEAM_BUTTON_SIZE = 56.dp
+private val SEAM_BUTTON_SPACING = 12.dp
+/** How far the buttons reach into each pane. */
+private val SEAM_OVERHANG = (SEAM_BUTTON_SIZE - SEAM_WIDTH) / 2
+
+/** Remote Play and OBS always deliver a 16:9 picture. */
+private const val STREAM_ASPECT = 16f / 9f
+
+private val FOCUS_PREVIEW_MAX_WIDTH = 300.dp
+private const val FOCUS_PREVIEW_FRACTION = 0.45f
+
 /** Which picture the translator layout shows. */
 private enum class PictureKind { CAMERA, REMOTE_PLAY, OBS }
 
 /**
- * Picture on the left, translated subtitles on the right (or fullscreen subtitles with a small
- * picture in the corner). [streamingFrom] is the PS5's name or the OBS address, null for a camera.
+ * Picture and translated subtitles side by side, or stacked when the window is taller than wide (or
+ * fullscreen subtitles with a small picture in the corner). [streamingFrom] is the PS5's name or the OBS address, null for a camera.
  */
 @Composable
 private fun TranslatorLayout(
@@ -204,10 +234,15 @@ private fun TranslatorLayout(
         }
     }
 
+    // The window size (not the screen's) also follows multi-window.
+    val configuration = LocalConfiguration.current
+    val stacked = AdaptiveLayout.split(configuration.screenWidthDp, configuration.screenHeightDp) == Split.STACKED
+
     if (state.focusMode) {
         FocusLayout(
             state = state,
             camera = { modifier -> pictureCard(state, true, modifier) },
+            pictureAspect = if (kind == PictureKind.CAMERA) state.cameraAspect else STREAM_ASPECT,
             onTogglePause = viewModel::togglePause,
             onExit = { viewModel.setFocusMode(false) },
         )
@@ -227,29 +262,60 @@ private fun TranslatorLayout(
                     }
                 },
                 modelState = state.modelState,
-                paused = state.paused,
+                compact = isCompactWidth(),
                 onChangeSource = { viewModel.selectSource(null) },
-                onTogglePause = viewModel::togglePause,
                 onFocusMode = { viewModel.setFocusMode(true) },
                 onOpenSettings = { settingsOpen = true },
                 onDownload = viewModel::requestDownload,
                 onRetry = viewModel::retryModel,
             )
-            Row(
-                modifier = Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                Column(Modifier.weight(0.46f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    pictureCard(state, false, Modifier.fillMaxWidth())
-                    CameraFooter(state, kind, blackFrame)
-                }
+            val subtitles = @Composable { modifier: Modifier ->
                 SubtitlePanel(
                     lines = state.lines,
                     settings = state.settings,
                     onScreen = state.subtitleOnScreen,
                     placeholder = placeholderFor(state),
-                    modifier = Modifier.weight(0.54f).fillMaxHeight(),
+                    modifier = modifier,
                 )
+            }
+            val seam = @Composable { pictureHeight: Int, modifier: Modifier ->
+                SeamControls(
+                    stacked = stacked,
+                    paused = state.paused,
+                    pictureHeight = pictureHeight,
+                    onTogglePause = viewModel::togglePause,
+                    onOpenSettings = { settingsOpen = true },
+                    // Above both panes, which the buttons overlap.
+                    modifier = modifier.zIndex(1f),
+                )
+            }
+            val panes = Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+            if (stacked) {
+                Column(panes) {
+                    Column(
+                        // The bottom padding keeps the footer clear of the buttons.
+                        modifier = Modifier.weight(0.45f).fillMaxWidth().padding(bottom = SEAM_OVERHANG),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        // As large as the space allows: a portrait camera picture is limited by height.
+                        pictureCard(state, false, Modifier.weight(1f, fill = false))
+                        CameraFooter(state, kind, blackFrame, fill = false)
+                    }
+                    seam(0, Modifier.fillMaxWidth().height(SEAM_WIDTH))
+                    subtitles(Modifier.weight(0.55f).fillMaxWidth())
+                }
+            } else {
+                var pictureHeight by remember { mutableIntStateOf(0) }
+                Row(panes) {
+                    Column(Modifier.weight(0.46f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pictureCard(state, false, Modifier.fillMaxWidth().onSizeChanged { pictureHeight = it.height })
+                        // The end padding keeps the text clear of the buttons.
+                        CameraFooter(state, kind, blackFrame, fill = true, Modifier.padding(end = SEAM_OVERHANG))
+                    }
+                    seam(pictureHeight, Modifier.width(SEAM_WIDTH).fillMaxHeight())
+                    subtitles(Modifier.weight(0.54f).fillMaxHeight())
+                }
             }
         }
     }
@@ -279,6 +345,80 @@ private fun TranslatorLayout(
             onInstalled = { host -> viewModel.updateSettings { it.copy(tvHost = host, tvOutput = true) } },
             onDismiss = { tvInstallOpen = false },
         )
+    }
+}
+
+/**
+ * The gap between the picture and the subtitles, with the round Pause and Settings buttons centered
+ * on it: a row when the panes are [stacked], a column when they are side by side. They are thicker
+ * than the gap and overlap both panes; in the column they move below the picture when centering them
+ * would cover it.
+ */
+@Composable
+private fun SeamControls(
+    stacked: Boolean,
+    paused: Boolean,
+    pictureHeight: Int,
+    onTogglePause: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        if (stacked) {
+            Row(
+                modifier = Modifier.fillMaxWidth().wrapContentHeight(unbounded = true),
+                horizontalArrangement = Arrangement.spacedBy(SEAM_BUTTON_SPACING, Alignment.CenterHorizontally),
+            ) {
+                PauseButton(paused, onTogglePause)
+                SettingsButton(onOpenSettings)
+            }
+        } else {
+            val seam = constraints.maxHeight.toFloat()
+            val top = with(LocalDensity.current) {
+                AdaptiveLayout.seamStackTop(
+                    seam = seam,
+                    picture = pictureHeight.toFloat(),
+                    stack = (SEAM_BUTTON_SIZE * 2 + SEAM_BUTTON_SPACING).toPx(),
+                    margin = SEAM_BUTTON_SPACING.toPx(),
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().offset { IntOffset(0, top.roundToInt()) }.wrapContentWidth(unbounded = true),
+                verticalArrangement = Arrangement.spacedBy(SEAM_BUTTON_SPACING),
+            ) {
+                PauseButton(paused, onTogglePause)
+                SettingsButton(onOpenSettings)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PauseButton(paused: Boolean, onClick: () -> Unit) {
+    FloatingActionButton(
+        onClick = onClick,
+        shape = CircleShape,
+        containerColor = if (paused) AppColors.Accent else AppColors.Primary,
+        contentColor = if (paused) Color.Black else Color.White,
+        modifier = Modifier.size(SEAM_BUTTON_SIZE),
+    ) {
+        Icon(
+            if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+            stringResource(if (paused) R.string.action_resume else R.string.action_pause),
+        )
+    }
+}
+
+@Composable
+private fun SettingsButton(onClick: () -> Unit) {
+    FloatingActionButton(
+        onClick = onClick,
+        shape = CircleShape,
+        containerColor = AppColors.SurfaceHigh,
+        contentColor = AppColors.TextPrimary,
+        modifier = Modifier.size(SEAM_BUTTON_SIZE),
+    ) {
+        Icon(Icons.Rounded.Settings, stringResource(R.string.action_settings))
     }
 }
 
@@ -339,7 +479,7 @@ private fun StreamCard(
     val shape = RoundedCornerShape(if (compact) 16.dp else 24.dp)
     Box(
         modifier
-            .aspectRatio(16f / 9f)
+            .aspectRatio(STREAM_ASPECT)
             .clip(shape)
             .background(Color.Black)
             .border(1.dp, AppColors.Outline, shape)
@@ -369,7 +509,7 @@ private fun CameraCard(state: UiState, viewModel: MainViewModel, compact: Boolea
     val shape = RoundedCornerShape(if (compact) 16.dp else 24.dp)
     Box(
         modifier
-            .aspectRatio(16f / 9f)
+            .aspectRatio(state.cameraAspect)
             .clip(shape)
             .background(Color.Black)
             .border(1.dp, AppColors.Outline, shape)
@@ -417,8 +557,15 @@ private fun BoxScope.PausedBadge(paused: Boolean, compact: Boolean) {
 }
 
 @Composable
-private fun CameraFooter(state: UiState, kind: PictureKind, blackFrame: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxHeight()) {
+private fun CameraFooter(
+    state: UiState,
+    kind: PictureKind,
+    blackFrame: Boolean,
+    fill: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    // With [fill] the timings sit at the bottom of the pane.
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = if (fill) modifier.fillMaxHeight() else modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.TouchApp, null, tint = AppColors.Accent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -448,7 +595,7 @@ private fun CameraFooter(state: UiState, kind: PictureKind, blackFrame: Boolean)
                 Text(stringResource(R.string.pack_in_use, title), style = MaterialTheme.typography.bodyMedium, color = AppColors.TextSecondary)
             }
         }
-        Spacer(Modifier.weight(1f))
+        if (fill) Spacer(Modifier.weight(1f))
         state.metrics?.let {
             Text(
                 if (it.aiMs != null) stringResource(R.string.metrics_ai, it.ocrMs.toInt(), it.aiMs.toInt())
@@ -468,11 +615,14 @@ private fun CameraFooter(state: UiState, kind: PictureKind, blackFrame: Boolean)
 private fun FocusLayout(
     state: UiState,
     camera: @Composable (Modifier) -> Unit,
+    pictureAspect: Float,
     onTogglePause: () -> Unit,
     onExit: () -> Unit,
 ) {
     // The system back gesture leaves fullscreen instead of closing the app.
     BackHandler(onBack = onExit)
+    val compact = isCompactWidth()
+    val previewWidth = minOf(FOCUS_PREVIEW_MAX_WIDTH, (LocalConfiguration.current.screenWidthDp * FOCUS_PREVIEW_FRACTION).dp)
     Box(Modifier.fillMaxSize().padding(20.dp)) {
         SubtitlePanel(
             lines = state.lines,
@@ -481,9 +631,9 @@ private fun FocusLayout(
             placeholder = placeholderFor(state),
             modifier = Modifier.fillMaxSize(),
             // Keep the newest lines clear of the mini preview in the corner.
-            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 200.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = previewWidth / pictureAspect + 32.dp, bottom = 32.dp),
         )
-        camera(Modifier.align(Alignment.TopStart).width(300.dp))
+        camera(Modifier.align(Alignment.TopStart).width(previewWidth))
         Row(
             modifier = Modifier.align(Alignment.TopEnd),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -499,14 +649,25 @@ private fun FocusLayout(
                     stringResource(if (state.paused) R.string.action_resume else R.string.action_pause),
                 )
             }
-            Button(
-                onClick = onExit,
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Primary),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-            ) {
-                Icon(Icons.Rounded.FullscreenExit, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.action_exit_fullscreen))
+            // The labelled button does not fit beside the preview on a narrow screen.
+            if (compact) {
+                FilledIconButton(
+                    onClick = onExit,
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = AppColors.Primary),
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.Rounded.FullscreenExit, stringResource(R.string.action_exit_fullscreen))
+                }
+            } else {
+                Button(
+                    onClick = onExit,
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Primary),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                ) {
+                    Icon(Icons.Rounded.FullscreenExit, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.action_exit_fullscreen))
+                }
             }
         }
     }

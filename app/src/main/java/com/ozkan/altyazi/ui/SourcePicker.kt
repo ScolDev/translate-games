@@ -60,7 +60,7 @@ fun SourcePicker(onSelect: (FrameSource) -> Unit) {
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            // Scrolls so that all three cards stay reachable on small landscape screens.
+            // Scrolls so that all three cards stay reachable on small screens.
             modifier = Modifier.widthIn(max = 1200.dp).verticalScroll(rememberScrollState()).padding(24.dp),
         ) {
             AppLogo(Modifier.size(72.dp))
@@ -78,10 +78,7 @@ fun SourcePicker(onSelect: (FrameSource) -> Unit) {
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(36.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-            ) {
+            val cards = @Composable { card: Modifier ->
                 SourceCard(
                     icon = Icons.Rounded.SportsEsports,
                     title = stringResource(R.string.source_remote),
@@ -90,7 +87,7 @@ fun SourcePicker(onSelect: (FrameSource) -> Unit) {
                     badge = stringResource(R.string.source_recommended),
                     accent = Brush.linearGradient(listOf(Color(0xFF2563EB), Color(0xFF7C3AED))),
                     onClick = { onSelect(FrameSource.REMOTE_PLAY) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    modifier = card,
                 )
                 SourceCard(
                     icon = Icons.Rounded.Videocam,
@@ -100,7 +97,7 @@ fun SourcePicker(onSelect: (FrameSource) -> Unit) {
                     badge = null,
                     accent = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF14B8A6))),
                     onClick = { onSelect(FrameSource.CAMERA) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    modifier = card,
                 )
                 SourceCard(
                     icon = Icons.Rounded.DesktopWindows,
@@ -110,8 +107,18 @@ fun SourcePicker(onSelect: (FrameSource) -> Unit) {
                     badge = null,
                     accent = Brush.linearGradient(listOf(Color(0xFFF97316), Color(0xFFDB2777))),
                     onClick = { onSelect(FrameSource.OBS) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    modifier = card,
                 )
+            }
+            if (isCompactWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { cards(Modifier.fillMaxWidth()) }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                ) {
+                    cards(Modifier.weight(1f).fillMaxHeight())
+                }
             }
         }
     }

@@ -3,9 +3,11 @@ package com.ozkan.altyazi.core
 /**
  * Decides what the speaker should say for each presented line.
  *
- * Flush mode always speaks the full text. Queue mode remembers the last enqueued text so a subtitle that
- * grows word by word (typewriter effect) only speaks what is new instead of repeating earlier words.
- * Pure Kotlin so the rules are unit-testable; the Android speaker only executes the result.
+ * Lines are compared by their recognized (source) text, because translations of the same subtitle can
+ * differ between calls. The last [WINDOW] spoken lines are remembered, so a line that is committed
+ * again, even slightly misread or alternating with another one, is not read twice. A subtitle that
+ * grows word by word (typewriter effect) replaces the newest line, and queue mode only speaks what is
+ * new. Pure Kotlin so the rules are unit-testable; the Android speaker only executes the result.
  */
 class SpeechQueuePolicy {
 
@@ -13,42 +15,72 @@ class SpeechQueuePolicy {
 
     data class Utterance(val text: String, val mode: Mode)
 
-    private var last = ""
+    private data class Entry(val key: String, val spoken: String)
 
-    /** Returns what to speak for [text], or null when there is nothing new to say. */
-    fun next(text: String, queue: Boolean): Utterance? {
-        val current = text.trim().replace(WHITESPACE, " ")
-        if (current.isEmpty()) return null
-        if (!queue) {
-            last = current
-            return Utterance(current, Mode.FLUSH)
+    /** The last spoken lines, newest last. */
+    private val window = ArrayDeque<Entry>()
+
+    /**
+     * Returns what to speak for [text], or null when there is nothing new to say. [key] is the source
+     * text that [text] was translated from.
+     */
+    fun next(text: String, queue: Boolean, key: String = text): Utterance? {
+        val entry = Entry(normalize(key), normalize(text))
+        if (entry.key.isEmpty() || entry.spoken.isEmpty()) return null
+        val newest = window.lastOrNull()
+        if (newest != null && extends(entry.key, newest.key)) {
+            window[window.lastIndex] = entry
+            return extension(entry, newest, queue)
         }
-        if (last.isNotEmpty()) {
-            if (current.equals(last, ignoreCase = true)) return null
-            if (current.startsWith(last, ignoreCase = true)) {
-                val suffix = newPart(current)
-                last = current
-                return if (suffix.any { it.isLetterOrDigit() }) Utterance(suffix, Mode.ADD) else null
-            }
-        }
-        last = current
-        return Utterance(current, Mode.ADD)
+        if (isRepeat(entry.key)) return null
+        window.addLast(entry)
+        if (window.size > WINDOW) window.removeFirst()
+        return Utterance(entry.spoken, if (queue) Mode.ADD else Mode.FLUSH)
     }
 
-    /** Forgets the last enqueued text, so the same text is spoken in full again. */
+    /** Forgets the spoken lines, so the same text is spoken in full again. */
     fun reset() {
-        last = ""
+        window.clear()
     }
 
-    /** The part of [current] after [last], backed up to the start of a word that [last] cut in half. */
-    private fun newPart(current: String): String {
-        val cut = last.length
-        val midWord = current.getOrNull(cut)?.isLetterOrDigit() == true && last.last().isLetterOrDigit()
+    private fun normalize(text: String) = text.trim().replace(WHITESPACE, " ")
+
+    private fun extends(current: String, previous: String) =
+        current.length > previous.length && current.startsWith(previous, ignoreCase = true)
+
+    private fun extension(entry: Entry, previous: Entry, queue: Boolean): Utterance? {
+        if (!entry.key.substring(previous.key.length).any { it.isLetterOrDigit() }) return null
+        if (!queue) return Utterance(entry.spoken, Mode.FLUSH)
+        if (!entry.spoken.startsWith(previous.spoken, ignoreCase = true)) return Utterance(entry.spoken, Mode.ADD)
+        val suffix = newPart(entry.spoken, previous.spoken)
+        return if (suffix.any { it.isLetterOrDigit() }) Utterance(suffix, Mode.ADD) else null
+    }
+
+    /**
+     * Short lines only repeat when they match the newest one exactly; longer ones when they are almost
+     * the same as any remembered line. A different number always makes a different line.
+     */
+    private fun isRepeat(key: String): Boolean {
+        if (key.length < MIN_FUZZY_LENGTH) return key.equals(window.lastOrNull()?.key, ignoreCase = true)
+        val numbers = numbersIn(key)
+        return window.any { numbersIn(it.key) == numbers && TextSimilarity.ratio(key, it.key) >= SIMILARITY }
+    }
+
+    private fun numbersIn(text: String) = NUMBER.findAll(text).map { it.value }.toList()
+
+    /** The part of [current] after [previous], backed up to the start of a word that [previous] cut in half. */
+    private fun newPart(current: String, previous: String): String {
+        val cut = previous.length
+        val midWord = current.getOrNull(cut)?.isLetterOrDigit() == true && previous.last().isLetterOrDigit()
         val start = if (midWord) current.lastIndexOf(' ', cut - 1) + 1 else cut
         return current.substring(start).trim()
     }
 
     private companion object {
+        const val WINDOW = 2
+        const val MIN_FUZZY_LENGTH = 12
+        const val SIMILARITY = 0.90
         val WHITESPACE = Regex("\\s+")
+        val NUMBER = Regex("\\d+")
     }
 }

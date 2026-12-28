@@ -2,7 +2,10 @@ package com.ozkan.altyazi.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,8 +25,6 @@ import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.CameraRear
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -52,36 +55,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ozkan.altyazi.R
 import com.ozkan.altyazi.camera.CameraSource
+import com.ozkan.altyazi.core.AdaptiveLayout
 import com.ozkan.altyazi.translate.ModelState
 import com.ozkan.altyazi.ui.theme.AppColors
 
+/** True when the window is too narrow for rows of labelled controls. */
+@Composable
+fun isCompactWidth(): Boolean = AdaptiveLayout.compact(LocalConfiguration.current.screenWidthDp)
+
+/**
+ * With [compact] the source controls move to a second, scrollable row and the app name is left out,
+ * so that no control is clipped on narrow screens.
+ */
 @Composable
 fun TopBar(
     sourceControl: @Composable () -> Unit,
     modelState: ModelState,
-    paused: Boolean,
+    compact: Boolean,
     onChangeSource: () -> Unit,
-    onTogglePause: () -> Unit,
     onFocusMode: () -> Unit,
     onOpenSettings: () -> Unit,
     onDownload: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppLogo(Modifier.size(40.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, maxLines = 1)
-        Spacer(Modifier.width(24.dp))
-
+    val source = @Composable {
         sourceControl()
         Spacer(Modifier.width(8.dp))
         TextButton(onClick = onChangeSource) {
@@ -89,24 +93,59 @@ fun TopBar(
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.source_change), maxLines = 1)
         }
-        Spacer(Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        ModelStatusPill(modelState, onDownload, onRetry)
-        Spacer(Modifier.width(12.dp))
-
-        FilledTonalIconButton(onClick = onTogglePause) {
-            Icon(
-                if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                stringResource(if (paused) R.string.action_resume else R.string.action_pause),
-            )
-        }
-        Spacer(Modifier.width(8.dp))
+    }
+    val buttons = @Composable {
         FilledTonalIconButton(onClick = onFocusMode) {
             Icon(Icons.Rounded.Fullscreen, stringResource(R.string.action_fullscreen))
         }
         Spacer(Modifier.width(8.dp))
         FilledTonalIconButton(onClick = onOpenSettings) {
             Icon(Icons.Rounded.Settings, stringResource(R.string.action_settings))
+        }
+    }
+
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppLogo(Modifier.size(40.dp))
+            Spacer(Modifier.width(12.dp))
+            if (compact) {
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    ModelStatusPill(modelState, onDownload, onRetry)
+                }
+            } else {
+                // Takes only the space the buttons leave and scrolls when it is not enough. The minimum
+                // width keeps the status pill at the end on wide screens.
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                            Spacer(Modifier.width(24.dp))
+                            source()
+                        }
+                        Row {
+                            Spacer(Modifier.width(12.dp))
+                            ModelStatusPill(modelState, onDownload, onRetry)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            buttons()
+        }
+        if (compact) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                source()
+            }
         }
     }
 }
