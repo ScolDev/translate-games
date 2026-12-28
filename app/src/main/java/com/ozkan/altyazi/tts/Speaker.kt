@@ -54,14 +54,15 @@ class Speaker(context: Context) {
         tts?.setSpeechRate(rate)
     }
 
-    fun speak(text: String) {
+    /** [key] is the source text [text] was translated from; repeated lines are recognized by it. */
+    fun speak(text: String, key: String = text) {
         if (!voiceReady) return
-        val utterance = policy.next(text, queueMode) ?: return
+        val utterance = policy.next(text, queueMode, key) ?: return
         val queue = if (utterance.mode == SpeechQueuePolicy.Mode.ADD) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
         tts?.speak(utterance.text, queue, null, "subtitle-${utteranceSeq++}")
     }
 
-    /** Stops the current speech, drops everything queued and forgets the last spoken text. */
+    /** Stops the current speech, drops everything queued and forgets the spoken lines. */
     fun stop() {
         tts?.stop()
         policy.reset()

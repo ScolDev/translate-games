@@ -495,7 +495,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         tv.subtitle(translated)
         if (origin != LineOrigin.ORIGINAL) aiContext.addLast(AiPrompt.ContextLine(text, translated))
         while (aiContext.size > AI_CONTEXT_LINES) aiContext.removeFirst()
-        if (settings.speak) speaker.speak(translated)
+        if (settings.speak) speaker.speak(translated, key = text)
     }
 
     private fun aiActive() = settings.aiTranslation && settings.translationEnabled && ai.state.value is AiState.Ready
