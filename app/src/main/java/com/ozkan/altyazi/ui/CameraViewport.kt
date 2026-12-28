@@ -1,5 +1,8 @@
 package com.ozkan.altyazi.ui
 
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Size
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -23,7 +26,9 @@ import java.util.concurrent.Executor
 
 /**
  * Camera preview + analysis. Both use the same 16:9 stream and the preview is FIT_CENTER-ed into a
- * 16:9 box, so the region drawn on screen maps 1:1 onto the analyzed frame.
+ * box with the aspect of the upright frame, so the region drawn on screen maps 1:1 onto the analyzed
+ * frame. The device may rotate without the activity being recreated: PreviewView turns the preview by
+ * itself, and the analysis is told the new display rotation so frames stay upright.
  *
  * [cameraId] is the effect key: CameraSelector instances are not stable across recompositions.
  */
@@ -45,27 +50,31 @@ fun CameraViewport(
         }
     }
 
+    val resolution = remember {
+        ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+            .setResolutionStrategy(
+                // 1080p keeps distant TV text sharp enough for OCR
+                ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+            )
+            .build()
+    }
+    val preview = remember { Preview.Builder().setResolutionSelector(resolution).build() }
+    val analysis = remember {
+        ImageAnalysis.Builder()
+            .setResolutionSelector(resolution)
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            .build()
+    }
+
     AndroidView(factory = { previewView }, modifier = modifier)
 
     LaunchedEffect(cameraId, lifecycleOwner) {
         try {
             val provider = context.awaitCameraProvider()
-            val resolution = ResolutionSelector.Builder()
-                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
-                .setResolutionStrategy(
-                    // 1080p keeps distant TV text sharp enough for OCR
-                    ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
-                )
-                .build()
-
-            val preview = Preview.Builder().setResolutionSelector(resolution).build()
             preview.setSurfaceProvider(previewView.surfaceProvider)
-
-            val analysis = ImageAnalysis.Builder()
-                .setResolutionSelector(resolution)
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                .build()
+            previewView.display?.let { analysis.targetRotation = it.rotation }
             analysis.setAnalyzer(executor, analyzer)
 
             provider.unbindAll()
@@ -76,6 +85,21 @@ fun CameraViewport(
         } catch (e: Exception) {
             onError(e.localizedMessage ?: e.javaClass.simpleName)
         }
+    }
+
+    // A display listener also reports 180 degree flips, which change no configuration.
+    DisposableEffect(previewView) {
+        val displays = context.getSystemService(DisplayManager::class.java)
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                val display = previewView.display ?: return
+                if (display.displayId == displayId) analysis.targetRotation = display.rotation
+            }
+        }
+        displays.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { displays.unregisterDisplayListener(listener) }
     }
 
     DisposableEffect(Unit) {

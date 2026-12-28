@@ -19,6 +19,7 @@ import com.ozkan.altyazi.camera.CameraSource
 import com.ozkan.altyazi.camera.CameraSources
 import com.ozkan.altyazi.camera.awaitCameraProvider
 import com.ozkan.altyazi.camera.FrameCropper
+import com.ozkan.altyazi.core.AdaptiveLayout
 import com.ozkan.altyazi.core.AiPrompt
 import com.ozkan.altyazi.core.Read
 import com.ozkan.altyazi.core.SpellingRepair
@@ -77,6 +78,8 @@ data class UiState(
     val camerasLoaded: Boolean = false,
     val activeCameraId: String? = null,
     val cameraError: String? = null,
+    /** Width over height of the upright camera picture; follows the device's orientation. */
+    val cameraAspect: Float = 16f / 9f,
     val modelState: ModelState = ModelState.Checking,
     val showDownloadPrompt: Boolean = false,
     /** Translated subtitles, newest first. */
@@ -314,7 +317,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Analysis pipeline ----------
 
     private fun analyze(image: ImageProxy) {
-        if (source != FrameSource.CAMERA || paused || !modelReady) return
+        if (source != FrameSource.CAMERA) return
+        // Published even while paused: the preview must keep its shape across rotations.
+        publishCameraAspect(image)
+        if (paused || !modelReady) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastFrameAt < MIN_FRAME_INTERVAL_MS) return
         lastFrameAt = now
@@ -327,6 +333,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         analyzeCrop(crop, s)
+    }
+
+    private fun publishCameraAspect(image: ImageProxy) {
+        val aspect = AdaptiveLayout.uprightAspect(image.width, image.height, image.imageInfo.rotationDegrees)
+        if (_ui.value.cameraAspect != aspect) _ui.update { it.copy(cameraAspect = aspect) }
     }
 
     /**

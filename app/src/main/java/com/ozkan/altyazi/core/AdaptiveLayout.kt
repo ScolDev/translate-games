@@ -28,4 +28,8 @@ object AdaptiveLayout {
         val below = picture + margin
         return if (centered >= below || below + stack > seam) centered else below
     }
+
+    /** Width over height of a [width]×[height] frame once [rotationDegrees] has turned it upright. */
+    fun uprightAspect(width: Int, height: Int, rotationDegrees: Int): Float =
+        if (rotationDegrees % 180 == 0) width.toFloat() / height else height.toFloat() / width
 }
