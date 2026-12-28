@@ -57,3 +57,16 @@ No Android SDK is installed, so Gradle `testDebugUnitTest` and `assembleRelease`
 
 - [ ] 4.1 CI `testDebugUnitTest assembleRelease` (PR or manual dispatch).
 - [ ] 4.2 Manual checklist on a device with the CI APK.
+
+## Review fixes
+
+Fixes from a fresh-context review, applied on top of phase 3. Delivery is unchanged (single PR, `size:exception`).
+
+| Commit | Finding | Fix |
+|---|---|---|
+| 25516ae | Blocker: at about 600-900 dp the top bar squeezed Fullscreen and Settings to almost no width | Non-compact app name, source controls and status pill share one weighted, horizontally scrolling row, so the buttons are measured first. The pill stays at the end when there is room. |
+| d21de36 | A translation from the previous source, or pending when history was cleared, could still be shown and spoken | `selectSource` and `clearHistory` cancel `translateJob` and `aiJob`; `selectSource` bumps the generation counter. |
+| d21de36 | A pause and resume between the OCR check and the main-thread commit went unnoticed | `pauseCount` is now `generation`. It is captured when a frame is taken in (also covers queued stream and OBS frames) and checked again after OCR and inside `onCommit`. |
+| f728892 | Side-by-side layout: the floating buttons could cover footer text | The footer has `SEAM_OVERHANG` end padding. |
+
+TDD: no RED/GREEN cycle for these fixes. All of them are in ViewModel or Compose code, which has no test harness. Verification: 178/178 unit tests with the local kotlinc + JUnit harness (unchanged count) and the compile check of all `app/src/main` Kotlin (exit 0). Layout and timing behavior have not been run; add to the manual checklist (4.2): top bar at 600-900 dp for all three sources, footer next to the floating buttons, and switching source while a translation is pending.
