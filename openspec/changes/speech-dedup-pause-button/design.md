@@ -20,17 +20,21 @@ Decisions that can be unit-tested live in pure Kotlin: `SpeechQueuePolicy` (2-en
 | Camera in portrait | Lock to landscape / follow rotation | OCR needs upright frames; upright portrait is 9:16 | Only `ImageAnalysis.targetRotation` follows the display rotation, through `DisplayManager.DisplayListener.onDisplayChanged` (also catches 180° flips, a likely existing bug), unregistered on dispose. `PreviewView` rotates the preview itself, so `Preview.targetRotation` is not set. The buffer is not rotated: `imageInfo.rotationDegrees` reflects the target rotation and drives the crop/ROI mapping. Card aspect = upright aspect of the last analyzed frame (`UiState.cameraAspect`), so the FIT_CENTER 1:1 mapping holds, including the 4:3 fallback |
 | Display cutout | Ignore / pad | Edge-to-edge with hidden bars, notch over the TopBar in portrait | `displayCutoutPadding()` on the `MainScreen` root |
 
+`core/ResumeGate` mutes the line that is on screen at resume: the first analyzed frame is the baseline; commits matching it (`SpeechQueuePolicy.isSameLine` at the stabilizer's 0.80 grouping threshold, since the baseline is one raw read) are not spoken; the first other commit, or the stabilizer's 5 consecutive blank frames, disarms it (a blank baseline disarms at once). It has no locks: it is only touched on the analysis thread, after the stale check, and `arm()` is queued on `analysisExecutor` before `paused` is cleared.
+
 ## Data Flow
 
 ```
 analysis thread: Commit(text) ──> onCommit: launch(main) { if paused return }
    ──> translateJob ──> present(id, text, translated) { if paused return }
    ──> history, TV, speaker.speak(translated, key = text) ──> policy.next ──> TTS
-togglePause(on): paused = true; cancel translateJob and aiJob; speaker.stop() (resets the window)
-togglePause(off): stabilizer.reset() ──> the current line is read once more
+togglePause(on): paused = true; cancel translateJob and aiJob; speaker.silence() (keeps the window)
+togglePause(off): analysis thread: stabilizer.reset(), resumeGate.arm(); paused = false
+analysis thread: resumeGate.observe(frame text) ──> Commit(text) ──> onCommit(aloud = resumeGate.shouldSpeak(text))
+  ──> present(..., aloud): history and TV always; voice only if aloud
 ```
 
-The window is reset by `speaker.stop()`: pause, `selectSource`, `interruptsSpeech` (speech language, language pair, translation toggle, speak off, queue off), `clearHistory`. Rotation does not reset it: the ViewModel and Speaker survive (`configChanges` includes `orientation|screenSize`).
+The window is reset by `speaker.stop()` (not by pause): `selectSource`, `interruptsSpeech` (speech language, language pair, translation toggle, speak off, queue off), `clearHistory`. Rotation does not reset it: the ViewModel and Speaker survive (`configChanges` includes `orientation|screenSize`).
 
 ## Layout
 

@@ -62,9 +62,14 @@ class Speaker(context: Context) {
         tts?.speak(utterance.text, queue, null, "subtitle-${utteranceSeq++}")
     }
 
-    /** Stops the current speech, drops everything queued and forgets the spoken lines. */
-    fun stop() {
+    /** Stops the current speech and drops everything queued, but remembers the spoken lines. */
+    fun silence() {
         tts?.stop()
+    }
+
+    /** Like [silence], and also forgets the spoken lines. */
+    fun stop() {
+        silence()
         policy.reset()
     }
 

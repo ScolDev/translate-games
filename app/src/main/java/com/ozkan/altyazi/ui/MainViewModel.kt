@@ -22,6 +22,7 @@ import com.ozkan.altyazi.camera.FrameCropper
 import com.ozkan.altyazi.core.AdaptiveLayout
 import com.ozkan.altyazi.core.AiPrompt
 import com.ozkan.altyazi.core.Read
+import com.ozkan.altyazi.core.ResumeGate
 import com.ozkan.altyazi.core.SpellingRepair
 import com.ozkan.altyazi.core.SubtitleStabilizer
 import com.ozkan.altyazi.core.SubtitleText
@@ -110,6 +111,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val translator = OfflineTranslator(viewModelScope)
     private val speaker = Speaker(app)
     private val stabilizer = SubtitleStabilizer()
+    /** Confined to the analysis thread. */
+    private val resumeGate = ResumeGate()
     private val ai = AiTranslator(app, viewModelScope)
     val remote = RemotePlayController(app, viewModelScope)
     val obs = ObsController(app, viewModelScope)
@@ -425,14 +428,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Read.EMPTY
         }
         val ocrMs = SystemClock.elapsedRealtime() - started
-        // Dropped before the stabilizer, so the same text is detected again after resuming.
+        // Dropped before the stabilizer and the resume gate, which must only see current frames.
         if (isStale(frameGeneration)) return
 
         // The AI fixes leftover OCR mistakes itself, so it can start from an earlier, 2-frame read.
         val reads = s.requiredReadsFor(source)
         stabilizer.requiredHits = if (aiActive()) minOf(reads, AI_REQUIRED_READS) else reads
-        when (val event = stabilizer.accept(if (SubtitleText.isMeaningful(read.text)) read else Read.EMPTY)) {
-            is SubtitleStabilizer.Event.Commit -> onCommit(event.text, ocrMs, frameGeneration)
+        val meaningful = if (SubtitleText.isMeaningful(read.text)) read else Read.EMPTY
+        resumeGate.observe(meaningful.text)
+        when (val event = stabilizer.accept(meaningful)) {
+            is SubtitleStabilizer.Event.Commit ->
+                onCommit(event.text, ocrMs, frameGeneration, resumeGate.shouldSpeak(event.text))
             SubtitleStabilizer.Event.Cleared -> {
                 _ui.update { it.copy(subtitleOnScreen = false) }
                 tv.clear()
@@ -475,7 +481,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 3. the on-device AI (Gemma), if enabled;
      * 4. ML Kit, through CouchSubs' sentence layer for English → Turkish.
      */
-    private fun onCommit(text: String, ocrMs: Long, frameGeneration: Int) {
+    private fun onCommit(text: String, ocrMs: Long, frameGeneration: Int, aloud: Boolean) {
         viewModelScope.launch {
             // A pause or source switch may have happened since the analysis thread checked.
             if (isStale(frameGeneration)) return@launch
@@ -487,14 +493,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // Passthrough: same cleaning as the translation pipeline, but no engine, model or AI.
                 val line = SubtitleText.splitSpeaker(text)
                 val cleaned = line.format(SubtitleText.toSentenceCase(line.body, s.sourceLanguage == Language.ENGLISH))
-                present(id, text, cleaned, LineOrigin.ORIGINAL, Metrics(ocrMs, 0))
+                present(id, text, cleaned, LineOrigin.ORIGINAL, Metrics(ocrMs, 0), aloud)
                 return@launch
             }
             translateJob = launch {
                 val started = SystemClock.elapsedRealtime()
                 if (s.gameTranslationPair && s.packsEnabled) {
                     game.lookup(text)?.let { match ->
-                        present(id, text, match.text, LineOrigin.PACK, Metrics(ocrMs, SystemClock.elapsedRealtime() - started))
+                        val metrics = Metrics(ocrMs, SystemClock.elapsedRealtime() - started)
+                        present(id, text, match.text, LineOrigin.PACK, metrics, aloud)
                         return@launch
                     }
                 }
@@ -503,28 +510,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         runCatching { game.translateOnline(text, s, translator::translateBlocking) }.getOrNull()
                     }
                     if (result != null) {
-                        present(id, text, result.text, result.origin, Metrics(ocrMs, SystemClock.elapsedRealtime() - started))
+                        val metrics = Metrics(ocrMs, SystemClock.elapsedRealtime() - started)
+                        present(id, text, result.text, result.origin, metrics, aloud)
                         return@launch
                     }
                 }
                 if (aiActive()) {
-                    translateWithAi(id, text, ocrMs)
+                    translateWithAi(id, text, ocrMs, aloud)
                     return@launch
                 }
                 val translated = translateFast(text) ?: return@launch
-                present(id, text, translated.first, LineOrigin.FAST, Metrics(ocrMs, translated.second))
+                present(id, text, translated.first, LineOrigin.FAST, Metrics(ocrMs, translated.second), aloud)
             }
         }
     }
 
-    /** Shows a finished translation, keeps it as context for the AI and reads it aloud if enabled. */
-    private fun present(id: Long, text: String, translated: String, origin: LineOrigin, metrics: Metrics) {
+    /**
+     * Shows a finished translation, keeps it as context for the AI and reads it aloud if enabled and
+     * [aloud] allows it.
+     */
+    private fun present(
+        id: Long,
+        text: String,
+        translated: String,
+        origin: LineOrigin,
+        metrics: Metrics,
+        aloud: Boolean,
+    ) {
         if (paused) return
         showLine(SubtitleLine(id, text, translated, origin), metrics)
         tv.subtitle(translated)
         if (origin != LineOrigin.ORIGINAL) aiContext.addLast(AiPrompt.ContextLine(text, translated))
         while (aiContext.size > AI_CONTEXT_LINES) aiContext.removeFirst()
-        if (settings.speak) speaker.speak(translated, key = text)
+        if (settings.speak && aloud) speaker.speak(translated, key = text)
     }
 
     private fun aiActive() = settings.aiTranslation && settings.translationEnabled && ai.state.value is AiState.Ready
@@ -573,7 +591,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * does the regular offline translator provide the line instead. A newer subtitle cancels this
      * job, which also stops generation.
      */
-    private suspend fun translateWithAi(id: Long, text: String, ocrMs: Long) {
+    private suspend fun translateWithAi(id: Long, text: String, ocrMs: Long, aloud: Boolean) {
         val s = settings
         val started = SystemClock.elapsedRealtime()
 
@@ -586,12 +604,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         if (reply == null) {
             val fallback = translateFast(text) ?: return
-            present(id, text, fallback.first, LineOrigin.FAST, Metrics(ocrMs, fallback.second))
+            present(id, text, fallback.first, LineOrigin.FAST, Metrics(ocrMs, fallback.second), aloud)
             return
         }
 
         val aiMs = SystemClock.elapsedRealtime() - started
-        present(id, text, speakerLine.format(reply), LineOrigin.AI, Metrics(ocrMs, null, aiMs))
+        present(id, text, speakerLine.format(reply), LineOrigin.AI, Metrics(ocrMs, null, aiMs), aloud)
     }
 
     private fun com.ozkan.altyazi.data.Language.englishName(): String =
@@ -626,14 +644,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun resetRoi() = updateRoi(Roi.defaultFor(source))
 
     fun togglePause() {
-        paused = !paused
-        if (paused) {
+        if (!paused) {
+            paused = true
             generation++
             translateJob?.cancel()
             aiJob?.cancel()
-            speaker.stop()
+            speaker.silence()
         } else {
-            stabilizer.reset()
+            // Queued before unpausing, so it runs before any frame taken in after the resume.
+            analysisExecutor.execute {
+                stabilizer.reset()
+                resumeGate.arm()
+            }
+            paused = false
         }
         updatePolling()
         _ui.update { it.copy(paused = paused) }
