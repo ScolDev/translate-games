@@ -39,6 +39,7 @@ Paths: `M/` = `app/src/main/java/com/ozkan/altyazi/`, `T/` = `app/src/test/java/
 - [x] 2.3 [P] `M/ui/MainViewModel.kt`: pause cancels `translateJob`/`aiJob`, stops speech; `onCommit` and `present` return when paused; resume resets stabilizer. (Pause suppresses all output)
 - [x] 2.4 `M/ui/MainScreen.kt`: Pause/Resume and Settings FABs in the 20 dp gap (`SeamControls`, existing en/tr strings); focus mode shows none. (Floating controls)
 - [x] 2.5 `M/ui/TopBar.kt`: remove pause, keep settings. (Top bar and fullscreen controls)
+- [x] 2.6 RED then GREEN `T/core/ResumeGateTest.kt`, `M/core/ResumeGate.kt`; `Speaker.silence()` on pause; resume shows but does not speak on-screen text. (Resume does not re-read on-screen text; Pause keeps the spoken-lines memory)
 
 ## Phase 3: Adaptive orientation (spec: adaptive-layout)
 

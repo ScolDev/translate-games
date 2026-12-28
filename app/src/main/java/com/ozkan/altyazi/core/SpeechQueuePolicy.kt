@@ -43,8 +43,6 @@ class SpeechQueuePolicy {
         window.clear()
     }
 
-    private fun normalize(text: String) = text.trim().replace(WHITESPACE, " ")
-
     private fun extends(current: String, previous: String) =
         current.length > previous.length && current.startsWith(previous, ignoreCase = true)
 
@@ -56,17 +54,11 @@ class SpeechQueuePolicy {
         return if (suffix.any { it.isLetterOrDigit() }) Utterance(suffix, Mode.ADD) else null
     }
 
-    /**
-     * Short lines only repeat when they match the newest one exactly; longer ones when they are almost
-     * the same as any remembered line. A different number always makes a different line.
-     */
+    /** Short lines are only compared with the newest one, longer ones with any remembered line. */
     private fun isRepeat(key: String): Boolean {
-        if (key.length < MIN_FUZZY_LENGTH) return key.equals(window.lastOrNull()?.key, ignoreCase = true)
-        val numbers = numbersIn(key)
-        return window.any { numbersIn(it.key) == numbers && TextSimilarity.ratio(key, it.key) >= SIMILARITY }
+        val candidates = if (key.length < MIN_FUZZY_LENGTH) listOfNotNull(window.lastOrNull()) else window
+        return candidates.any { isSameLine(key, it.key) }
     }
-
-    private fun numbersIn(text: String) = NUMBER.findAll(text).map { it.value }.toList()
 
     /** The part of [current] after [previous], backed up to the start of a word that [previous] cut in half. */
     private fun newPart(current: String, previous: String): String {
@@ -76,11 +68,26 @@ class SpeechQueuePolicy {
         return current.substring(start).trim()
     }
 
-    private companion object {
-        const val WINDOW = 2
-        const val MIN_FUZZY_LENGTH = 12
-        const val SIMILARITY = 0.90
-        val WHITESPACE = Regex("\\s+")
-        val NUMBER = Regex("\\d+")
+    companion object {
+        private const val WINDOW = 2
+        private const val MIN_FUZZY_LENGTH = 12
+        private const val SIMILARITY = 0.90
+        private val WHITESPACE = Regex("\\s+")
+        private val NUMBER = Regex("\\d+")
+
+        /**
+         * Whether [text] is [other] read again: short lines must match exactly, longer ones only have
+         * to be almost the same. A different number always makes a different line.
+         */
+        internal fun isSameLine(text: String, other: String): Boolean {
+            val a = normalize(text)
+            val b = normalize(other)
+            if (a.length < MIN_FUZZY_LENGTH) return a.equals(b, ignoreCase = true)
+            return numbersIn(a) == numbersIn(b) && TextSimilarity.ratio(a, b) >= SIMILARITY
+        }
+
+        private fun normalize(text: String) = text.trim().replace(WHITESPACE, " ")
+
+        private fun numbersIn(text: String) = NUMBER.findAll(text).map { it.value }.toList()
     }
 }

@@ -48,7 +48,30 @@ While paused, the system MUST stop current speech, drop queued speech, and detec
 - WHEN the user pauses before the text is committed
 - THEN the text is ignored
 
-#### Scenario: Resume
-- GIVEN detection is paused with text on screen
+### Requirement: Resume does not re-read on-screen text
+
+After resuming, the text on screen at that moment (the first analyzed frame) MUST NOT be read aloud. It SHALL still be shown and added to history. Matching SHALL follow the speech deduplication rules: at least 90% similarity from 12 characters, exact below that, and different numbers never match. Muting SHALL end at the first other line or once the screen is blank.
+
+#### Scenario: Text on screen at resume
+- GIVEN detection is paused with text on screen and speak is on
 - WHEN the user resumes
-- THEN that text is detected again and spoken if speak is on
+- THEN that text is shown and added to history, and is not spoken
+
+#### Scenario: Next new line
+- GIVEN the on-screen text was muted after resuming
+- WHEN a different line appears
+- THEN it is spoken, and later lines follow the normal speech rules
+
+#### Scenario: Blank at resume
+- GIVEN the screen has no subtitle when the user resumes
+- WHEN the first line appears
+- THEN it is spoken
+
+### Requirement: Pause keeps the spoken-lines memory
+
+Pausing MUST stop current speech and drop queued speech, but MUST NOT clear the memory of spoken lines used for speech deduplication. Source switch, language or translation changes, turning speak or queue off, and clearing history SHALL still clear it.
+
+#### Scenario: Recently spoken line after resuming
+- GIVEN a line was spoken before the pause
+- WHEN it is committed again after resuming, within the deduplication window
+- THEN it is not spoken again

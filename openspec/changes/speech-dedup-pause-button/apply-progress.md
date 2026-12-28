@@ -4,7 +4,7 @@ Branch `feat/speech-dedup-pause-button`. Delivery: single PR with `size:exceptio
 
 ## Status
 
-14 of 16 tasks done (1.1-3.6). Pending: 4.1 (needs CI) and 4.2 (manual, on a device).
+15 of 17 tasks done (1.1-3.6, including 2.6 from the resume fix). Pending: 4.1 (needs CI) and 4.2 (manual, on a device).
 
 ## Commits
 
@@ -70,3 +70,22 @@ Fixes from a fresh-context review, applied on top of phase 3. Delivery is unchan
 | f728892 | Side-by-side layout: the floating buttons could cover footer text | The footer has `SEAM_OVERHANG` end padding. |
 
 TDD: no RED/GREEN cycle for these fixes. All of them are in ViewModel or Compose code, which has no test harness. Verification: 178/178 unit tests with the local kotlinc + JUnit harness (unchanged count) and the compile check of all `app/src/main` Kotlin (exit 0). Layout and timing behavior have not been run; add to the manual checklist (4.2): top bar at 600-900 dp for all three sources, footer next to the floating buttons, and switching source while a translation is pending.
+
+## Resume fix
+
+Device testing: after pause and resume, the app read the last line again. Causes: `togglePause` called `speaker.stop()`, which cleared the dedup window, and `stabilizer.reset()` on resume committed the on-screen subtitle as new.
+
+Commit: `fix(tts): do not re-read on-screen text after resuming`.
+
+- `core/ResumeGate`: the first frame after resume is the baseline; matching commits are shown but not spoken.
+- `SpeechQueuePolicy.isSameLine`: the dedup matching rule, now shared with the gate.
+- `Speaker.silence()`: used by pause; keeps the dedup window.
+- `MainViewModel`: the gate and the resume-time `stabilizer.reset()` run on the analysis thread.
+
+| Task | Test file | Layer | Safety net | RED | GREEN | Triangulate | Refactor |
+|---|---|---|---|---|---|---|---|
+| 2.6 | ResumeGateTest | Unit | 178/178 | Unresolved `ResumeGate` | 191/191 | 13 cases | `isSameLine` extracted, covered by existing policy tests |
+
+Compile check of all `app/src/main` Kotlin: exit 0. The `Speaker` and ViewModel wiring has no test and was not run on a device.
+
+Limits: the baseline is a single OCR read, so a badly misread first frame, or a single missed (blank) frame before the line is committed, lets the on-screen line be spoken unless the dedup window still holds it.
