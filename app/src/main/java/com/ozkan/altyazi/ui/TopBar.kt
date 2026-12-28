@@ -20,8 +20,6 @@ import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.CameraRear
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -64,9 +62,7 @@ import com.ozkan.altyazi.ui.theme.AppColors
 fun TopBar(
     sourceControl: @Composable () -> Unit,
     modelState: ModelState,
-    paused: Boolean,
     onChangeSource: () -> Unit,
-    onTogglePause: () -> Unit,
     onFocusMode: () -> Unit,
     onOpenSettings: () -> Unit,
     onDownload: () -> Unit,
@@ -94,13 +90,6 @@ fun TopBar(
         ModelStatusPill(modelState, onDownload, onRetry)
         Spacer(Modifier.width(12.dp))
 
-        FilledTonalIconButton(onClick = onTogglePause) {
-            Icon(
-                if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                stringResource(if (paused) R.string.action_resume else R.string.action_pause),
-            )
-        }
-        Spacer(Modifier.width(8.dp))
         FilledTonalIconButton(onClick = onFocusMode) {
             Icon(Icons.Rounded.Fullscreen, stringResource(R.string.action_fullscreen))
         }

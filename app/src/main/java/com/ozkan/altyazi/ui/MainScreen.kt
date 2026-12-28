@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -25,6 +28,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DesktopWindows
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.AlertDialog
@@ -39,6 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,13 +66,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ozkan.altyazi.R
 import com.ozkan.altyazi.ai.AiTranslator
+import com.ozkan.altyazi.core.AdaptiveLayout
 import com.ozkan.altyazi.data.FrameSource
 import com.ozkan.altyazi.data.Roi
 import com.ozkan.altyazi.obs.ObsConnection
@@ -80,6 +92,7 @@ import com.ozkan.altyazi.ui.obs.ObsScreen
 import com.ozkan.altyazi.ui.remote.RemotePlayActions
 import com.ozkan.altyazi.ui.remote.RemotePlayScreen
 import com.ozkan.altyazi.ui.theme.AppColors
+import kotlin.math.roundToInt
 
 @Composable
 fun MainScreen(viewModel: MainViewModel, crashReport: String? = null) {
@@ -174,6 +187,10 @@ private fun obsActionsFor(viewModel: MainViewModel) = object : ObsActions {
     override fun submitPassword(password: String) = obs.submitPassword(password)
 }
 
+private val SEAM_WIDTH = 20.dp
+private val SEAM_BUTTON_SIZE = 56.dp
+private val SEAM_BUTTON_SPACING = 12.dp
+
 /** Which picture the translator layout shows. */
 private enum class PictureKind { CAMERA, REMOTE_PLAY, OBS }
 
@@ -227,22 +244,26 @@ private fun TranslatorLayout(
                     }
                 },
                 modelState = state.modelState,
-                paused = state.paused,
                 onChangeSource = { viewModel.selectSource(null) },
-                onTogglePause = viewModel::togglePause,
                 onFocusMode = { viewModel.setFocusMode(true) },
                 onOpenSettings = { settingsOpen = true },
                 onDownload = viewModel::requestDownload,
                 onRetry = viewModel::retryModel,
             )
-            Row(
-                modifier = Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
+            var pictureHeight by remember { mutableIntStateOf(0) }
+            Row(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
                 Column(Modifier.weight(0.46f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    pictureCard(state, false, Modifier.fillMaxWidth())
+                    pictureCard(state, false, Modifier.fillMaxWidth().onSizeChanged { pictureHeight = it.height })
                     CameraFooter(state, kind, blackFrame)
                 }
+                SeamControls(
+                    paused = state.paused,
+                    pictureHeight = pictureHeight,
+                    onTogglePause = viewModel::togglePause,
+                    onOpenSettings = { settingsOpen = true },
+                    // Above both panes, which the buttons overlap.
+                    modifier = Modifier.width(SEAM_WIDTH).fillMaxHeight().zIndex(1f),
+                )
                 SubtitlePanel(
                     lines = state.lines,
                     settings = state.settings,
@@ -279,6 +300,68 @@ private fun TranslatorLayout(
             onInstalled = { host -> viewModel.updateSettings { it.copy(tvHost = host, tvOutput = true) } },
             onDismiss = { tvInstallOpen = false },
         )
+    }
+}
+
+/**
+ * The gap between the picture and the subtitles, with the round Pause and Settings buttons centered
+ * on it. They are wider than the gap and overlap both sides, and move below the picture when
+ * centering them would cover it.
+ */
+@Composable
+private fun SeamControls(
+    paused: Boolean,
+    pictureHeight: Int,
+    onTogglePause: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val seam = constraints.maxHeight.toFloat()
+        val top = with(LocalDensity.current) {
+            AdaptiveLayout.seamStackTop(
+                seam = seam,
+                picture = pictureHeight.toFloat(),
+                stack = (SEAM_BUTTON_SIZE * 2 + SEAM_BUTTON_SPACING).toPx(),
+                margin = SEAM_BUTTON_SPACING.toPx(),
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().offset { IntOffset(0, top.roundToInt()) }.wrapContentWidth(unbounded = true),
+            verticalArrangement = Arrangement.spacedBy(SEAM_BUTTON_SPACING),
+        ) {
+            PauseButton(paused, onTogglePause)
+            SettingsButton(onOpenSettings)
+        }
+    }
+}
+
+@Composable
+private fun PauseButton(paused: Boolean, onClick: () -> Unit) {
+    FloatingActionButton(
+        onClick = onClick,
+        shape = CircleShape,
+        containerColor = if (paused) AppColors.Accent else AppColors.Primary,
+        contentColor = if (paused) Color.Black else Color.White,
+        modifier = Modifier.size(SEAM_BUTTON_SIZE),
+    ) {
+        Icon(
+            if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+            stringResource(if (paused) R.string.action_resume else R.string.action_pause),
+        )
+    }
+}
+
+@Composable
+private fun SettingsButton(onClick: () -> Unit) {
+    FloatingActionButton(
+        onClick = onClick,
+        shape = CircleShape,
+        containerColor = AppColors.SurfaceHigh,
+        contentColor = AppColors.TextPrimary,
+        modifier = Modifier.size(SEAM_BUTTON_SIZE),
+    ) {
+        Icon(Icons.Rounded.Settings, stringResource(R.string.action_settings))
     }
 }
 

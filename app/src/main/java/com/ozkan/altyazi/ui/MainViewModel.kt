@@ -136,6 +136,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // Snapshots read by the analysis thread.
     @Volatile private var settings = AppSettings()
     @Volatile private var paused = false
+    /** Grows on every pause, so a frame read across one is recognized as stale even after resuming. */
+    @Volatile private var pauseCount = 0
     @Volatile private var modelReady = false
     private var lastFrameAt = 0L
 
@@ -394,6 +396,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** OCR + voting on one subtitle crop; runs on the analysis thread and recycles [crop]. */
     private fun analyzeCrop(crop: Bitmap, s: AppSettings) {
         val started = SystemClock.elapsedRealtime()
+        val pausesBefore = pauseCount
         val read = try {
             readSubtitle(crop, s)
         } catch (e: Exception) {
@@ -403,6 +406,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Read.EMPTY
         }
         val ocrMs = SystemClock.elapsedRealtime() - started
+        // Dropped before the stabilizer, so the same text is detected again after resuming.
+        if (paused || pauseCount != pausesBefore) return
 
         // The AI fixes leftover OCR mistakes itself, so it can start from an earlier, 2-frame read.
         val reads = s.requiredReadsFor(source)
@@ -451,6 +456,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun onCommit(text: String, ocrMs: Long) {
         viewModelScope.launch {
+            if (paused) return@launch
             translateJob?.cancel() // a newer subtitle makes the pending translation obsolete
             aiJob?.cancel()
             val id = lineIdFor(text)
@@ -491,6 +497,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Shows a finished translation, keeps it as context for the AI and reads it aloud if enabled. */
     private fun present(id: Long, text: String, translated: String, origin: LineOrigin, metrics: Metrics) {
+        if (paused) return
         showLine(SubtitleLine(id, text, translated, origin), metrics)
         tv.subtitle(translated)
         if (origin != LineOrigin.ORIGINAL) aiContext.addLast(AiPrompt.ContextLine(text, translated))
@@ -598,7 +605,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePause() {
         paused = !paused
-        if (paused) speaker.stop() else stabilizer.reset()
+        if (paused) {
+            pauseCount++
+            translateJob?.cancel()
+            aiJob?.cancel()
+            speaker.stop()
+        } else {
+            stabilizer.reset()
+        }
         updatePolling()
         _ui.update { it.copy(paused = paused) }
     }
