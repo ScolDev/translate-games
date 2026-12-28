@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -114,12 +116,25 @@ fun TopBar(
                     ModelStatusPill(modelState, onDownload, onRetry)
                 }
             } else {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                Spacer(Modifier.width(24.dp))
-                source()
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(12.dp))
-                ModelStatusPill(modelState, onDownload, onRetry)
+                // Takes only the space the buttons leave and scrolls when it is not enough. The minimum
+                // width keeps the status pill at the end on wide screens.
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                            Spacer(Modifier.width(24.dp))
+                            source()
+                        }
+                        Row {
+                            Spacer(Modifier.width(12.dp))
+                            ModelStatusPill(modelState, onDownload, onRetry)
+                        }
+                    }
+                }
             }
             Spacer(Modifier.width(12.dp))
             buttons()
