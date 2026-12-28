@@ -1,0 +1,59 @@
+# Apply progress: speech-dedup-pause-button (batch 1)
+
+Branch `feat/speech-dedup-pause-button`. Delivery: single PR with `size:exception` (about 650 insertions and 130 deletions under `app/`). Not pushed, no PR.
+
+## Status
+
+14 of 16 tasks done (1.1-3.6). Pending: 4.1 (needs CI) and 4.2 (manual, on a device).
+
+## Commits
+
+| Commit | Content |
+|---|---|
+| 80eb67c | feat(tts): skip lines that were just read aloud (phase 1) |
+| f42b772 | feat(ui): add floating pause and settings buttons and suppress output while paused (phase 2) |
+| 41c8f4c | feat(ui): support portrait orientation with adaptive layouts (phase 3) |
+
+## How it was verified locally
+
+No Android SDK is installed, so Gradle `testDebugUnitTest` and `assembleRelease` were NOT run.
+
+- Unit tests: the kotlinc 2.4.0 + JUnit 4.13.2 harness from `obs-local-capture`, same scope (`core/`, `data/AppSettings`, pure `obs/` files and `ObsClient`). Baseline 149/149, final 178/178. `couchsubs/` and `remote/` tests were not run (untouched).
+- Compile check: all `app/src/main` Kotlin with the Compose compiler plugin against Robolectric `android-all` and dependency jars, with a generated `R`. Passes. `android-all` annotations mark `getSystemService` results nullable, so `cameraManager` and `displays` were patched with `!!` in a scratch copy only.
+- Manifest: parsed as XML only.
+- Not covered: aapt resources, manifest merge, lint, R8, any runtime or visual behavior (ViewModel, Compose, CameraX).
+
+## TDD cycle evidence
+
+| Task | Test file | Layer | Safety net | RED | GREEN | Triangulate | Refactor |
+|---|---|---|---|---|---|---|---|
+| 1.1 | SpeechQueuePolicyTest | Unit | 149/149 | Compile failure: no `key` parameter | 170/170 | Both modes, 12-char and 0.90 boundaries, digits, window | None needed |
+| 1.2 | SpeechQueuePolicyTest | Unit | 149/149 | Same run as 1.1 | 170/170 | 8 extension cases | None needed |
+| 1.3 | (implementation of 1.1/1.2); `Speaker`, ViewModel wiring untested | Unit / adapter | 149/149 | Covered above | 170/170, compile check | - | - |
+| 2.1, 2.2 | AdaptiveLayoutTest | Unit | N/A (new) | Unresolved `AdaptiveLayout` | 176/176 | 6 cases | None needed |
+| 2.3 | none (ViewModel) | - | 176/176 | No test | Compile check only | - | - |
+| 2.4, 2.5 | none (UI) | - | 176/176 | No test | Compile check only | - | - |
+| 3.1 | AdaptiveLayoutTest | Unit | 176/176 | Unresolved `uprightAspect` | 178/178 | 0, 90, 180, 270 degrees | None needed |
+| 3.2-3.5 | none (UI, CameraX) | - | 178/178 | No test | Compile check only | - | - |
+| 3.6 | none (manifest) | - | - | No test | XML parse only | - | - |
+
+## Deviations and notes
+
+- design.md updated: extension detected on the source (spec rule), only `ImageAnalysis.targetRotation` follows the display.
+- Pause: beyond the design's guards, `analyzeCrop` drops a frame whose recognition spanned a pause (`pauseCount`), before the stabilizer. Without it, a pause and resume during OCR could still commit pre-pause text.
+- Fullscreen on narrow screens: the exit button is icon-only, so it does not cover the preview.
+- The connection overlay on the Remote Play screen now fills up to 520 dp in every orientation (before: content-sized, 420-520 dp).
+- No new strings.
+- `PairDialog` and `TvInstallDialog` needed no change: they scroll and are limited to the window width.
+
+## Risks for verify
+
+- All layout work is unseen: check seam button overlap, portrait sizes (the 9:16 camera picture is small on phones) and compact top bar on a device.
+- The camera crop relies on `rotationDegrees` following `targetRotation`; verify OCR at all four rotations.
+- A source extension of one stray OCR letter whose translation changes is spoken again in full (follows the spec order: extension before similarity).
+- The camera region keeps normalized coordinates and may need redrawing after rotation (accepted).
+
+## Remaining
+
+- [ ] 4.1 CI `testDebugUnitTest assembleRelease` (PR or manual dispatch).
+- [ ] 4.2 Manual checklist on a device with the CI APK.
